@@ -4,11 +4,11 @@ Last updated: 2026-11-30
 
 ## Current state
 
-Prisma 1.0.8 is the current macOS and Windows release. The macOS app provides a floating Liquid Glass orb, Edge Ava Multilingual with Piper and Apple Paulina fallbacks, spoken summaries and interactive question notifications for Codex, Claude Code, OpenCode, Muse Code and Antigravity, system audio ducking with voice compensation and restoration, and settings for voice, speed, position, visibility, display, halo colours and background audio. See [Background audio](audio-ducking.md) for the macOS implementation.
+Prisma 1.0.8 is the current macOS and Windows release. The macOS app provides a floating Liquid Glass orb, Edge Ava Multilingual with Piper and Apple Paulina fallbacks, spoken summaries and interactive question notifications for Codex, Claude Code, OpenCode, Muse Code and Antigravity, plus Freebuff in the working tree after 1.0.8 (read from the chat folders it writes, since it has no hooks, with completion notices but no question announcements), system audio ducking with voice compensation and restoration, and settings for voice, speed, position, visibility, display, halo colours and background audio. See [Background audio](audio-ducking.md) for the macOS implementation.
 
 Every agent session has its own orb in a row: it waits between turns, thinks while the agent works, and turns into the voice horizon to speak. The three states are one beam of light that bends between shapes at 60 fps, and the row slides when orbs arrive or leave. Since 1.0.8 the user can keep every orb visible, hide them all while voice keeps working, or show one representative orb that can be dragged anywhere and remembers its position. The representative orb has its own **Sinergia** palette; the original ten themes remain configurable per agent. The app icon is generated from the same orb view and appears in Finder, Spotlight and **Ajustes**. Since 1.0.1 the app also connects each agent from **Ajustes → Agentes**, installing its hooks and plugin without the repository, so a DMG install can configure the agents on a clean Mac. See [Orb animation and session orbs](orb-and-sessions.md); the state of that work and the next steps are in the [handoff notes](handoff.md).
 
-Windows shares version 1.0.8/build 8 and the same release page. It has tray controls, a pulsing orb, voice backends, the same five agent integrations, per-session ducking and the signed updater, but it does **not** yet have the three display modes, the draggable representative orb or the generated app icon. **It still needs end-to-end validation on Windows**; see the [Windows validation checklist](windows.md#validation).
+Windows shares version 1.0.8/build 8 and the same release page. It has tray controls, a pulsing orb, voice backends, the same five agent integrations (no Freebuff), per-session ducking and the signed updater, but it does **not** yet have the three display modes, the draggable representative orb or the generated app icon. **It still needs end-to-end validation on Windows**; see the [Windows validation checklist](windows.md#validation).
 
 ## Suggested next steps
 
@@ -28,6 +28,7 @@ The 24-hour observation completed, but it spans two builds: the app was replaced
 
 - Bring the three display modes, the `⌃⌥V` shortcut and the draggable representative orb to the Windows tray app.
 - Generate a Windows icon from the same orb renderer so both platforms share the logo.
+- Add Freebuff, which on macOS is read from the chat folders under its config directory, once that layout is confirmed on Windows.
 - Complete the outstanding Windows validation: clean ZIP install, all five agent connections and questions, playback and cancellation for all three engines, tray and orb behaviour at every palette, ducking restoration, and a signed update from one published build to the next.
 
 ### Audio robustness — low priority

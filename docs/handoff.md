@@ -19,9 +19,19 @@ Technical reference: [Orb animation and session orbs](orb-and-sessions.md)
 - **v1.0.8 released (display modes, draggable single orb, app icon).** Tag `v1.0.8` points at `7aa400b` on `origin/main`. One GitHub release carries `Prisma-1.0.8.dmg` (SHA-256 `f0e684568579de3274b9fa66096794dfa02d8c41d3744f6f5bf580e6b573f0c9`) and `Prisma-Windows-1.0.8.zip` (SHA-256 `0516862f2f767ed358a0e43e4ae78df8df8dce0231466dfe4d656d27b0f3d083`), marked Latest. Both apps share 1.0.8/build 8; the bucket serves `latest.json` and `windows-latest.json` at build 8 (macOS ZIP `cc0d1e90ebb26e5daf7fc56286d0d7991797f6f7ea7a83112dcf94127eeaafb8`, 2,224,666 bytes; Windows ZIP `0516862f2f767ed358a0e43e4ae78df8df8dce0231466dfe4d656d27b0f3d083`). Verified: manifests and signatures, package version/build, the app icon and 13 live orbs after installing the packaged build.
 - **GitHub Actions is blocked by a billing lock.** The Windows workflow fails before running any step ("The job was not started because your account is locked due to a billing issue"). Releases are still published manually with `tools/publicar.sh`; resolve the billing issue to get green checks again.
 - **Documentation audited (2026-11-30).** `README.md`, `docs/roadmap.md`, `docs/performance-2026-11-17.md` and its JSON data, `docs/windows.md`, `docs/orb-and-sessions.md`, the performance and icon tool READMEs, and this handoff reflect 1.0.8, the completed 24-hour observation, the display modes, the generated icon and the remaining Windows/CI work. The final documentation commit leaves the tree clean.
-- **Tests pass:** Swift (motion, display modes and drag clamping, themes, activity scale, window detection for all five agents, Codex monitor and `thread-writer-locks` `flock` check, agent connections including Muse Code and Antigravity, update manifest signature and SHA-256), icon (`iconutil`, ten sizes, bundle wiring), Python (hooks including >120 KB Codex transcripts under `pipefail`; Windows app, speech watchdogs/mixer reset, orb renderer, layer packing, agent connections and signed updates, 66 tests), Node (OpenCode flow). Commands are in [section 8.1](orb-and-sessions.md#81-automated-tests) of the reference.
+- **Freebuff integrated (2026-11-30, ships in 1.0.9).** `AgentKind.freebuff`, `FreebuffSessions.swift` and the `freebuffTheme` palette; the release entry is added after publishing. See the section below.
+- **Tests pass:** Swift (motion, display modes and drag clamping, themes, activity scale, window detection for all five agents, Codex monitor and `thread-writer-locks` `flock` check, agent connections including Muse Code, Antigravity and Freebuff, Freebuff chat parsing, update manifest signature and SHA-256), icon (`iconutil`, ten sizes, bundle wiring), Python (hooks including >120 KB Codex transcripts under `pipefail`; Windows app, speech watchdogs/mixer reset, orb renderer, layer packing, agent connections and signed updates, 66 tests), Node (OpenCode flow). Commands are in [section 8.1](orb-and-sessions.md#81-automated-tests) of the reference.
 
 ## 2. What was done
+
+### Freebuff integration (2026-11-30)
+
+- **Why.** The user asked for Freebuff, the free build of Codebuff they run in the terminal, to appear in **Ajustes → Agentes** and give orbs and voice like the other five agents.
+- **Research.** Freebuff has no user-installable lifecycle hooks; its docs and the published third-party integrations all poll its files. It keeps one folder per conversation at `<config>/projects/<project>/chats/<id>/`, where `<config>` is `FREEBUFF_CONFIG_DIR` when absolute or `~/.config/manicode`: `log.jsonl` (turn markers plus the CLI's own `pid` on every line), `chat-messages.json` (the transcript) and `run-state.json`. A turn runs from `[send-message]` / `Start agent …` to `Main prompt finished`, `[response interrupted]` or `[chat-runtime] Freebuff session over`.
+- **macOS.** `FreebuffSessions.swift` resolves the config root, keeps chats touched in the last 12 hours whose pid is alive, parses only the 16 KB tail of each `log.jsonl` (markers compared by position, so a subagent step after the finish does not revive a finished turn) and extracts the last `ai`/`assistant`/`agent` message. The 2 s monitor queue reads them and `AppDelegate.updateFreebuffChats` gives each pid `freebuff:<pid>` with the project folder as its title; the orb thinks between markers, and each new finish marker queues the spoken text through the same `handleSpeak` the HTTP API uses. Because Freebuff is never asked for a `<ForPrisma>` block, the spoken text is the block when present and otherwise the first two sentences capped at 320 characters; reading a whole answer aloud would take minutes. The orb leaves with the CLI process. **Desconectar** writes `<support>/freebuff.disabled` and the monitor closes its orbs; **Conectar** removes it. No Freebuff file is written.
+- **Ajustes.** `AgentKind.freebuff` (no install: connecting only clears the disabled switch), window-owned session with hover name and click-to-focus, and the `freebuffTheme` palette (default Océano). The local-server note and the Agentes footer explain that Freebuff needs no plugin.
+- **Verified.** `tests/test_freebuff_sessions.swift` covers the config root, marker order, live versus old chat folders, transcript reading, `<ForPrisma>` preference and the sentence cap; `check.sh` compiles and runs it and the whole suite passes. Live: with the new build installed, Prisma showed 15 orbs with Freebuff connected, 14 after writing the disabled switch and 15 again after removing it (the extra orb is this very Freebuff session).
+- **Pending.** Questions and permission prompts are not announced: Freebuff writes no hook and its log does not record them. Windows has no Freebuff integration. The chat layout is an internal file format and can change between Freebuff releases.
 
 ### App icon (2026-11-30)
 
@@ -216,7 +226,7 @@ Technical reference: [Orb animation and session orbs](orb-and-sessions.md)
 ```bash
 cd ~/Desktop/Prisma
 ./app/build.sh                     # build only (app/Prisma.app)
-./install.sh                       # full install: app, scripts, and the agents it finds (Codex, Claude Code, OpenCode, Muse Code, Antigravity)
+./install.sh                       # full install: app, scripts, and the agents it finds (Codex, Claude Code, OpenCode, Muse Code, Antigravity, Freebuff)
 tools/orb-renderer/render.sh /tmp/orb 30 cycle && \
   python3 tools/orb-renderer/sheet.py /tmp/orb /tmp/orb.png 30 1.0,3.6,6.6   # look at transitions
 ```
@@ -231,7 +241,7 @@ cp -R app/Prisma.app ~/Applications/
 open ~/Applications/Prisma.app
 ```
 
-Session orbs reappear within 2 s: Codex `resume` clients and every Claude Code, OpenCode, Muse Code and Antigravity window are detected by process. After changing `plugin/`, rebuild the app and press **Reconectar** in **Ajustes → Agentes** (or run `./install.sh`); Claude Code runs its hooks from the plugin cache.
+Session orbs reappear within 2 s: Codex `resume` clients and every Claude Code, OpenCode, Muse Code, Antigravity and Freebuff window are detected, the last one from the chat folder it writes. After changing `plugin/`, rebuild the app and press **Reconectar** in **Ajustes → Agentes** (or run `./install.sh`); Claude Code runs its hooks from the plugin cache.
 
 To publish one release for macOS and Windows (same version and build in `app/Info.plist` and `windows/common.py`):
 
@@ -261,6 +271,7 @@ To rebuild only the Windows release ZIP:
 - **`SIGPIPE` is ignored** in `main.swift` and in `CodexHookTrust.apply`; a helper that closes its input must not kill Prisma.
 - **The app's marketplaces point at `~/Library/Application Support/Prisma/plugin-dist`.** Editing `plugin/` in the repository does nothing until the app rebuilds and reconnects (or `install.sh` runs again).
 - **`install.sh` stops Prisma** with `pkill`. The `SIGTERM` handler restores ducked audio. From an agent's shell tool, use `pkill -x Prisma`: with `pkill -f '…Prisma.app…'` the pattern also matches the shell whose command line contains it, and kills it.
+- **Freebuff has no hooks.** Prisma reads `<config>/projects/<project>/chats/<id>/` (`FREEBUFF_CONFIG_DIR` or `~/.config/manicode`): the pid in `log.jsonl` maps a chat to its window, and the last lines decide the turn. Do not treat that layout as stable: it is Freebuff's own file format. A long answer has no `<ForPrisma>` block, so only its opening sentences are spoken on purpose; do not "fix" that by passing the whole message, or Prisma will read entire answers aloud. The disabled switch is `<support>/freebuff.disabled`.
 - **Claude Code's auto mode blocks reinstalling.** It refuses to stop Prisma and replace `~/Applications/Prisma.app`; ask the user to switch modes or run the commands.
 - **Read the port from `runtime.json`;** it can change.
 - **Tests are audible.** Testing through the API speaks aloud and adds orbs. Use `engine: "apple"`, short texts, a test session id, and `POST /session/end` afterwards.
@@ -287,5 +298,6 @@ Ordered by priority. Each one should be verified the way this work was: tests, f
    - Verify the real `session.created` payload; only the mocked test covers it.
    - If prompts expose a client id, use it to tell apart windows in the same folder.
 6. **Claude Code one-shot runs.** Decide with the user whether `claude -p` runs should show an orb at all; the hook PID's process arguments can tell them apart.
-7. **Windows parity.** The Windows app has none of these features, including the 1.0.8 display modes and the generated app icon; its orb was not checked for the idle-redraw cost.
-8. **Repeat the long-running observation on one build.** The 24-hour log spans two builds and the first process's footprint climbed before the mid-run install. Run `tools/performance/record.py` for a full day on the current build with comparable real sessions, then compare hourly footprint and dispatch-source counts before claiming flat memory.
+7. **Windows parity.** The Windows app has none of these features, including the 1.0.8 display modes and the generated app icon, and no Freebuff integration; its orb was not checked for the idle-redraw cost.
+8. **Freebuff questions.** Announce `ask_user` prompts, which are only visible as a terminal popup today, and confirm the log markers on a newer Freebuff release before relying on them.
+9. **Repeat the long-running observation on one build.** The 24-hour log spans two builds and the first process's footprint climbed before the mid-run install. Run `tools/performance/record.py` for a full day on the current build with comparable real sessions, then compare hourly footprint and dispatch-source counts before claiming flat memory.

@@ -8,6 +8,7 @@ enum AgentKind: String, CaseIterable, Identifiable {
     case openCode = "opencode"
     case muse
     case antigravity
+    case freebuff
 
     var id: String { rawValue }
 
@@ -18,6 +19,7 @@ enum AgentKind: String, CaseIterable, Identifiable {
         case .openCode: return "OpenCode"
         case .muse: return "Muse Code"
         case .antigravity: return "Antigravity"
+        case .freebuff: return "Freebuff"
         }
     }
 
@@ -28,6 +30,7 @@ enum AgentKind: String, CaseIterable, Identifiable {
         case .openCode: return "opencode"
         case .muse: return "muse"
         case .antigravity: return "agy"
+        case .freebuff: return "freebuff"
         }
     }
 }
@@ -116,6 +119,21 @@ struct AgentPaths {
     var antigravityConfig: URL { home.appendingPathComponent(".gemini/config", isDirectory: true) }
     var antigravityHooks: URL { antigravityConfig.appendingPathComponent("hooks.json") }
     var antigravityAgents: URL { antigravityConfig.appendingPathComponent("AGENTS.md") }
+
+    /// Freebuff keeps its chats under its own config directory; Prisma only
+    /// reads them, so nothing of the CLI is modified.
+    var freebuffConfig: URL {
+        if let custom = ProcessInfo.processInfo.environment["FREEBUFF_CONFIG_DIR"]?
+            .trimmingCharacters(in: .whitespacesAndNewlines),
+           custom.hasPrefix("/") {
+            return URL(fileURLWithPath: custom, isDirectory: true)
+        }
+        return configHome.appendingPathComponent("manicode", isDirectory: true)
+    }
+
+    var freebuffProjects: URL { freebuffConfig.appendingPathComponent("projects", isDirectory: true) }
+    /// Written by Disconnect; Freebuff needs no installed files.
+    var freebuffDisabled: URL { support.appendingPathComponent(FreebuffSessions.disabledFile) }
 }
 
 // MARK: - Shell
@@ -330,6 +348,12 @@ struct AgentInstaller {
             }
             let missing = (hooksInstalled ? [] : ["hooks"]) + (instructed ? [] : ["instrucciones"])
             return AgentConnection(kind: kind, state: .incomplete, detail: "Falta: \(missing.joined(separator: ", "))")
+
+        case .freebuff:
+            if FileManager.default.fileExists(atPath: paths.freebuffDisabled.path) {
+                return AgentConnection(kind: kind, state: .disconnected, detail: "No conectado")
+            }
+            return AgentConnection(kind: kind, state: .connected, detail: "Conectado (historial local)")
         }
     }
 
@@ -390,6 +414,9 @@ struct AgentInstaller {
 
     @discardableResult
     func install(_ kind: AgentKind) throws -> [String] {
+        // Freebuff needs nothing installed: Prisma reads the chats it writes.
+        if kind == .freebuff { return installFreebuff() }
+
         try stageResources()
         try installScripts()
 
@@ -399,7 +426,18 @@ struct AgentInstaller {
         case .openCode: return try installOpenCode()
         case .muse: return try installMuse()
         case .antigravity: return try installAntigravity()
+        case .freebuff: return installFreebuff()
         }
+    }
+
+    /// Freebuff has no hooks or plugin to install, so connecting only clears the
+    /// switch that Disconnect leaves behind.
+    private func installFreebuff() -> [String] {
+        try? FileManager.default.removeItem(at: paths.freebuffDisabled)
+        guard FileManager.default.fileExists(atPath: paths.freebuffProjects.path) else {
+            return ["Ejecuta freebuff una vez en una carpeta para que Prisma encuentre su historial."]
+        }
+        return []
     }
 
     private func installCodex() throws -> [String] {
@@ -511,6 +549,10 @@ struct AgentInstaller {
         case .antigravity:
             removeAntigravityHooks()
             removeAgentsBlock(from: paths.antigravityAgents)
+
+        case .freebuff:
+            try? FileManager.default.createDirectory(at: paths.support, withIntermediateDirectories: true)
+            _ = FileManager.default.createFile(atPath: paths.freebuffDisabled.path, contents: Data())
         }
     }
 
@@ -1064,7 +1106,8 @@ final class AgentConnector: ObservableObject {
                 .claudeCode: Shell.exists("claude"),
                 .openCode: Shell.exists("opencode"),
                 .muse: Shell.exists("muse"),
-                .antigravity: Shell.exists("agy")
+                .antigravity: Shell.exists("agy"),
+                .freebuff: Shell.exists("freebuff")
             ]
             let statuses = AgentKind.allCases.map { kind in
                 self.installer.status(for: kind, cliAvailable: cli[kind] ?? false)

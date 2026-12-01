@@ -299,6 +299,10 @@ final class SettingsStore: ObservableObject {
         didSet { defaults.set(antigravityTheme.rawValue, forKey: Keys.antigravityTheme) }
     }
 
+    @Published var freebuffTheme: HaloTheme {
+        didSet { defaults.set(freebuffTheme.rawValue, forKey: Keys.freebuffTheme) }
+    }
+
     /// Palette of the single orb that represents every session in
     /// **Un solo orbe** mode.
     @Published var singleTheme: HaloTheme {
@@ -324,6 +328,7 @@ final class SettingsStore: ObservableObject {
         case "opencode": return openCodeTheme
         case "muse": return museTheme
         case "antigravity": return antigravityTheme
+        case "freebuff": return freebuffTheme
         default: return haloTheme
         }
     }
@@ -381,6 +386,7 @@ final class SettingsStore: ObservableObject {
         static let openCodeTheme = "openCodeTheme"
         static let museTheme = "museTheme"
         static let antigravityTheme = "antigravityTheme"
+        static let freebuffTheme = "freebuffTheme"
         static let singleTheme = "singleTheme"
         static let singleOrbCenter = "singleOrbCenter"
         static let showThinking = "showThinking"
@@ -417,6 +423,7 @@ final class SettingsStore: ObservableObject {
         openCodeTheme = HaloTheme(rawValue: defaults.string(forKey: Keys.openCodeTheme) ?? "") ?? .aurora
         museTheme = HaloTheme(rawValue: defaults.string(forKey: Keys.museTheme) ?? "") ?? .nebula
         antigravityTheme = HaloTheme(rawValue: defaults.string(forKey: Keys.antigravityTheme) ?? "") ?? .esmeralda
+        freebuffTheme = HaloTheme(rawValue: defaults.string(forKey: Keys.freebuffTheme) ?? "") ?? .oceano
         singleTheme = HaloTheme(rawValue: defaults.string(forKey: Keys.singleTheme) ?? "") ?? .sinergia
         singleOrbCenter = defaults.string(forKey: Keys.singleOrbCenter).map(NSPointFromString)
         showThinking = defaults.object(forKey: Keys.showThinking) as? Bool ?? true

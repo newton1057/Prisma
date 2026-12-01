@@ -48,7 +48,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var sessionMonitor: DispatchSourceTimer?
     private var sessionMonitorGeneration = 0
     /// Agents whose sessions get their own persistent orb in the row.
-    private let sessionSources: Set<String> = ["codex", "claude-code", "opencode", "muse", "antigravity"]
+    private let sessionSources: Set<String> = ["codex", "claude-code", "opencode", "muse", "antigravity", "freebuff"]
+    /// Freebuff has no hooks: its chat folder is read on a background queue.
+    private let freebuffQueue = DispatchQueue(label: "Prisma.Freebuff", qos: .utility)
+    /// Finish marker of the last turn already spoken for each Freebuff chat.
+    private var freebuffSpoken: [String: String] = [:]
+    /// Project folder of each Freebuff window, used to name its orb.
+    private var freebuffProjects: [String: String] = [:]
+    /// Chat driving each Freebuff orb, so a conversation switch is noticed.
+    private var freebuffChats: [String: String] = [:]
     /// Agent process behind each Claude Code and OpenCode orb, so the orb
     /// follows its window to a new conversation and leaves when it closes.
     private var sessionProcesses: [String: Int32] = [:]
@@ -275,20 +283,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let server = HTTPServer(
             port: config.port,
             token: config.token,
-            onSpeak: { [weak self] request in
-                guard let self else { return }
-                if let id = request.session_id, !id.isEmpty, self.sessionSources.contains(request.source ?? "") {
-                    let target = self.sessionOrb(id, source: request.source, pid: request.pid, folder: request.cwd)
-                    target.model.isThinking = false
-                    self.orbActivity[id] = Date()
-                } else if let id = request.session_id, let target = self.sessionOverlays[id] {
-                    target.model.isThinking = false
-                    self.orbActivity[id] = Date()
-                }
-                self.stopWatchingTranscript(of: request.session_id)
-                self.speechQueue.append(QueuedSpeech(request: request, enqueuedAt: Date()))
-                self.playNextSpeech()
-            },
+            onSpeak: { [weak self] request in self?.handleSpeak(request) },
             onStop: { [weak self] in
                 self?.stopAll()
             },
@@ -358,6 +353,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         server.start()
     }
 
+    /// Queues a reply for voice and returns its orb to waiting. Shared by the
+    /// local API and by Freebuff, whose replies are read from its chat log.
+    private func handleSpeak(_ request: SpeakRequest) {
+        if let id = request.session_id, !id.isEmpty, sessionSources.contains(request.source ?? "") {
+            let target = sessionOrb(id, source: request.source, pid: request.pid, folder: request.cwd)
+            target.model.isThinking = false
+            orbActivity[id] = Date()
+        } else if let id = request.session_id, let target = sessionOverlays[id] {
+            target.model.isThinking = false
+            orbActivity[id] = Date()
+        }
+        stopWatchingTranscript(of: request.session_id)
+        speechQueue.append(QueuedSpeech(request: request, enqueuedAt: Date()))
+        playNextSpeech()
+    }
+
     private func startSessionMonitor() {
         guard sessionMonitor == nil, !renderingSuspended else { return }
         sessionMonitorGeneration &+= 1
@@ -366,6 +377,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         timer.schedule(deadline: .now(), repeating: 2, leeway: .milliseconds(150))
         timer.setEventHandler { [weak self] in
             let snapshot = CodexSessionsMonitor.agentProcesses().map(AgentProcessSnapshot.init)
+            // Freebuff has no hooks: its own chat folders say what each window is doing.
+            let freebuffChats = FreebuffSessions.chats(root: FreebuffSessions.configRoot())
             DispatchQueue.main.async { [weak self] in
                 guard let self else { return }
                 guard !self.renderingSuspended, self.sessionMonitorGeneration == generation else { return }
@@ -378,6 +391,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     self.updateMuseWindows(snapshot.muse)
                     self.updateAntigravityWindows(snapshot.antigravity)
                 }
+                self.updateFreebuffChats(freebuffChats)
                 self.checkThinkingTranscripts()
                 self.reapStaleClosingSpeech()
                 if let id = self.hoveredOrbID, let target = self.sessionOverlays[id] {
@@ -468,6 +482,80 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
+    /// One orb per Freebuff CLI window, named after its project. Freebuff writes
+    /// no hooks, so its chat log drives the thinking orb and its transcript the
+    /// spoken reply; closing the CLI closes the orb with it.
+    private func updateFreebuffChats(_ chats: [FreebuffSessions.Chat]) {
+        let disabled = AppPaths.appSupport.appendingPathComponent(FreebuffSessions.disabledFile).path
+        guard !FileManager.default.fileExists(atPath: disabled) else {
+            // Disconnected from Settings: take its orbs down and stop reading.
+            for id in Array(sessionOverlays.keys) where sessionOverlays[id]?.agentSource == "freebuff" {
+                sessionOverlays[id]?.model.isThinking = false
+                endSession(id, immediately: true)
+            }
+            return
+        }
+
+        // A CLI can keep one pid across /new and /history: the newest chat owns
+        // the orb, so a new conversation does not add a second one.
+        var newest: [Int32: FreebuffSessions.Chat] = [:]
+        for chat in chats.sorted(by: { $0.modified > $1.modified }) where newest[chat.pid] == nil {
+            newest[chat.pid] = chat
+        }
+
+        for (pid, chat) in newest {
+            let id = "freebuff:\(pid)"
+            let target = ensureSession(id, source: "freebuff", pid: Int(pid))
+            let project = chat.directory.deletingLastPathComponent().deletingLastPathComponent()
+            if freebuffProjects[id] != project.path {
+                freebuffProjects[id] = project.path
+                orbFolders[id] = project.path
+            }
+            if freebuffChats[id] != chat.id {
+                freebuffChats[id] = chat.id
+                updateOrbMetadata(id, target: target)
+            }
+            orbActivity[id] = Date()
+
+            if chat.working {
+                if !target.model.isThinking {
+                    target.model.isThinking = true
+                    if settings.displayMode == .single { updateSessionPresentation() }
+                }
+            } else if target.model.isThinking {
+                target.model.isThinking = false
+                if settings.displayMode == .single { updateSessionPresentation() }
+            }
+
+            guard !chat.working, let marker = chat.finishMarker,
+                  freebuffSpoken[chat.id] != marker else { continue }
+            freebuffSpoken[chat.id] = marker
+            if freebuffSpoken.count > 256 { freebuffSpoken = [chat.id: marker] }
+            let directory = chat.directory
+            freebuffQueue.async { [weak self] in
+                guard let text = FreebuffSessions.replyText(in: directory) else { return }
+                DispatchQueue.main.async {
+                    guard let self, self.sessionOverlays[id] != nil else { return }
+                    self.handleSpeak(SpeakRequest(
+                        text: text,
+                        cwd: project.path,
+                        session_id: id,
+                        source: "freebuff",
+                        pid: Int(pid)
+                    ))
+                }
+            }
+        }
+
+        // A conversation folder deleted from under a live window leaves its orb
+        // waiting for a reply that will never come.
+        for (id, chat) in freebuffChats where !chats.contains(where: { $0.id == chat }) {
+            guard sessionOverlays[id]?.model.isThinking == true,
+                  Date().timeIntervalSince(orbActivity[id] ?? .distantPast) > 60 else { continue }
+            sessionOverlays[id]?.model.isThinking = false
+        }
+    }
+
     /// Every open OpenCode window waits with its own orb; sessions whose
     /// window was not noticed yet join it instead of adding another orb.
     private func updateOpenCodeWindows(_ windows: [Int32: String]) {
@@ -510,9 +598,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         pendingEnds.removeValue(forKey: id)?.cancel()
         let resolvedSource = source ?? (openCodeOrbs.contains(id) || id.hasPrefix("opencode:")
             ? "opencode"
-            : (id.hasPrefix("claude:") ? "claude-code"
-               : (id.hasPrefix("muse:") ? "muse"
-                  : (id.hasPrefix("agy:") ? "antigravity" : "codex"))))
+            : (id.hasPrefix("freebuff:") ? "freebuff"
+               : (id.hasPrefix("claude:") ? "claude-code"
+                  : (id.hasPrefix("muse:") ? "muse"
+                     : (id.hasPrefix("agy:") ? "antigravity" : "codex")))))
         if resolvedSource == "codex", let pid, pid > 1 {
             codexProcesses[id] = Int32(clamping: pid)
         }
@@ -585,12 +674,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         return target
     }
 
-    /// Claude Code, OpenCode, Muse Code and Antigravity report their window's
-    /// process; Codex keeps its own session lifecycle.
+    /// Claude Code, OpenCode, Muse Code, Antigravity and Freebuff report their
+    /// window's process; Codex keeps its own session lifecycle.
     private func ownerProcess(_ pid: Int?, source: String?) -> Int32? {
         guard let pid, pid > 1,
               source == "claude-code" || source == "opencode"
-                || source == "muse" || source == "antigravity" else { return nil }
+                || source == "muse" || source == "antigravity"
+                || source == "freebuff" else { return nil }
         return Int32(clamping: pid)
     }
 
@@ -991,6 +1081,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         case "opencode": agentName = "OpenCode"
         case "muse": agentName = "Muse Code"
         case "antigravity": agentName = "Antigravity"
+        case "freebuff": agentName = "Freebuff"
         default: agentName = "Prisma"
         }
         if target.model.agentTitle != agentName {
@@ -1191,6 +1282,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         thinkingTranscripts[id] = nil
         openCodeOrbs.remove(id)
         orbFolders[id] = nil
+        freebuffProjects[id] = nil
+        freebuffChats[id] = nil
         orbActivity[id] = nil
         target.keepsVisible = false
         target.hide(after: 0, force: true)

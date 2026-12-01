@@ -96,7 +96,7 @@ struct SettingsView: View {
             } header: {
                 Text("Agentes")
             } footer: {
-                Text("Conecta Prisma con cada agente desde la app. Instala los hooks y el plugin en tu carpeta de usuario, sin depender del repositorio. Reinicia las sesiones abiertas para que tomen los hooks nuevos.")
+                Text("Conecta Prisma con cada agente desde la app. Instala los hooks y el plugin en tu carpeta de usuario, sin depender del repositorio. Freebuff no usa hooks: Prisma detecta sus ventanas y lee su historial. Reinicia las sesiones abiertas para que tomen los hooks nuevos.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
@@ -249,6 +249,7 @@ struct SettingsView: View {
                 HaloThemeRow(title: "OpenCode", selection: $settings.openCodeTheme)
                 HaloThemeRow(title: "Muse Code", selection: $settings.museTheme)
                 HaloThemeRow(title: "Antigravity", selection: $settings.antigravityTheme)
+                HaloThemeRow(title: "Freebuff", selection: $settings.freebuffTheme)
             }
 
             Section("Servidor local") {
@@ -261,7 +262,7 @@ struct SettingsView: View {
                     Spacer()
                 }
 
-                Text("Los plugins de Codex, Claude Code, OpenCode, Muse Code y Antigravity llaman a esta app en 127.0.0.1. Solo acepta peticiones con el token local.")
+                Text("Los plugins de Codex, Claude Code, OpenCode, Muse Code y Antigravity llaman a esta app en 127.0.0.1. Freebuff no necesita plugin: Prisma lee su historial local. Solo se aceptan peticiones con el token local.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }

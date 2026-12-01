@@ -35,8 +35,11 @@ swiftc -parse-as-library "${MONITOR[@]}" "${WINDOWS[@]}" app/Sources/Prisma/Agen
 swiftc -parse-as-library app/Sources/Prisma/SessionMetadataResolver.swift \
     app/Sources/Prisma/ThinkingTranscriptReader.swift tests/test_session_metadata.swift -o "$BUILD/metadata"
 "$BUILD/metadata"
+swiftc -parse-as-library app/Sources/Prisma/FreebuffSessions.swift \
+    tests/test_freebuff_sessions.swift -o "$BUILD/freebuff"
+"$BUILD/freebuff"
 swiftc -parse-as-library app/Sources/Prisma/AgentConnections.swift app/Sources/Prisma/Config.swift \
-    tests/test_agent_connections.swift -o "$BUILD/connections"
+    app/Sources/Prisma/FreebuffSessions.swift tests/test_agent_connections.swift -o "$BUILD/connections"
 "$BUILD/connections"
 python3 -m unittest discover -s tests
 node tests/test_opencode_flow.mjs

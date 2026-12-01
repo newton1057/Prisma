@@ -1,13 +1,13 @@
 # Orb animation and session orbs on macOS
 
 Date: 2026-11-30
-Status: implemented and verified on macOS 27.2 (Apple Silicon) with Codex, Claude Code and OpenCode 2.2.5; Muse Code 1.4 and Antigravity CLI 1.3 integration added (hook mechanics verified, model replies pending billing). Display modes, the draggable single orb and the generated app icon ship in 1.0.8. See the [handoff notes](handoff.md).
+Status: implemented and verified on macOS 27.2 (Apple Silicon) with Codex, Claude Code and OpenCode 2.2.5; Muse Code 1.4 and Antigravity CLI 1.3 integration added (hook mechanics verified, model replies pending billing); Freebuff integration added from its own chat log, since it has no hooks. Display modes, the draggable single orb and the generated app icon ship in 1.0.8. See the [handoff notes](handoff.md).
 
 This document describes how the macOS orb is drawn and animated, how the row of session orbs is laid out, and how each agent's sessions reach their orb. User-facing behavior is in the [README](../README.md#settings).
 
 ## 1. What the user sees
 
-- **One orb per agent session.** Every Codex, Claude Code, OpenCode, Muse Code and Antigravity session has its own orb. The orbs sit side by side at the top of one screen and wrap into more rows if needed.
+- **One orb per agent session.** Every Codex, Claude Code, OpenCode, Muse Code, Antigravity and Freebuff session has its own orb. The orbs sit side by side at the top of one screen and wrap into more rows if needed.
 - **Three states of the same light:**
   - *Waiting*: broad, slowly turning folds of warm, white and blue light.
   - *Thinking*: the light closes into a thin, softly spinning ring of iridescent bands.
@@ -25,7 +25,8 @@ This document describes how the macOS orb is drawn and animated, how the row of 
 | `app/Sources/Prisma/OrbDisplayMode.swift` | The three display modes, their shortcuts, representative selection and `OrbPlacement` screen clamping. |
 | `app/Prisma.icns` | App icon generated from the orb view; `tools/icon-renderer/` regenerates it and its README preview. |
 | `app/Sources/Prisma/AppDelegate.swift` | Session registry: which orb belongs to which session, process monitors, speech queue. |
-| `app/Sources/Prisma/AgentConnections.swift` | Connects Prisma with Codex, Claude Code, OpenCode, Muse Code and Antigravity from Ajustes: status, hooks, plugins, Codex hook trust. |
+| `app/Sources/Prisma/AgentConnections.swift` | Connects Prisma with Codex, Claude Code, OpenCode, Muse Code, Antigravity and Freebuff from Ajustes: status, hooks, plugins, Codex hook trust. |
+| `app/Sources/Prisma/FreebuffSessions.swift` | Reads Freebuff's own chat folders (turn markers, CLI pid, final answer), the only integration surface it offers. |
 | `app/Sources/Prisma/HTTPServer.swift` | Local API used by the hooks. |
 | `app/Sources/Prisma/CodexSessionsMonitor.swift` | In-process table of agent processes (`KERN_PROCARGS2`, native argv; text adapter for `ps` QA); detects `codex resume <id>` clients. |
 | `app/Sources/Prisma/ClaudeCodeWindows.swift` | Detects open Claude Code windows (and a session named with `--resume`). |
@@ -36,7 +37,7 @@ This document describes how the macOS orb is drawn and animated, how the row of 
 | `plugin/scripts/on_stop.sh` | Turn completion and questions: extracts the `<ForPrisma>` text and sends it to `/speak`. |
 | `plugin/hooks/hooks.json` | Claude Code plugin hooks (`claude-code` argument). |
 | `plugin/opencode/prisma.ts` | OpenCode plugin. |
-| `install.sh` | Builds and installs the app, scripts, and the integrations it finds (Codex, Claude Code, OpenCode, Muse Code, Antigravity). |
+| `install.sh` | Builds and installs the app, scripts, and the integrations it finds (Codex, Claude Code, OpenCode, Muse Code, Antigravity, Freebuff). |
 | `tools/orb-renderer/` | Offline frame-by-frame renderer for the animation (section 8.2). |
 
 ## 3. Animation model
@@ -151,15 +152,15 @@ change. The bounds cover the expanded orb, badge, glow, entrance and exit.
 
 ### 6.1 Lifecycle by agent
 
-| | Codex | Claude Code | OpenCode | Muse Code | Antigravity |
-|---|---|---|---|---|---|
-| Orb appears | `SessionStart` hook, first prompt, or a detected `codex resume <id>` client | Detected window (placeholder `claude:<pid>` or the `--resume` id), `SessionStart` hook, or first prompt | Detected window (placeholder `opencode:<pid>`), `session.created`, or first prompt | Detected window (placeholder `muse:<pid>` or a `resume` UUID), `SessionStart` hook, or first prompt | Detected window (placeholder `agy:<pid>` or a `--conversation` UUID), `SessionStart` hook, or first prompt |
-| Identity | session id | session id; owner = window process | session id; owner = window process found by folder | session id (`session_id`); owner = window process | conversation id, reported as `session_id`; owner = window process |
-| Thinking | `UserPromptSubmit` | `UserPromptSubmit` | prompt hook | `UserPromptSubmit` | `PreInvocation` (fires before every model call) |
-| Speaking | `Stop`, questions, permissions → `/speak` | same | `session.execution.succeeded`, questions → `/speak` | `Stop` (`last_assistant_message`), questions, permissions → `/speak` | `Stop` (last `PLANNER_RESPONSE` in the transcript), `ask_question` / `ask_permission` → `/speak` |
-| Back to waiting | after speech; `Interrupt` hook | after speech; `StopFailure`; Escape noticed in the transcript | after speech; `session.execution.failed` or `interrupted` | after speech; `Interrupt` and `StopFailure` hooks | after speech; a failed `Stop` sends `interrupt` |
-| New conversation in the same window | new session | the orb moves to the new id (`/clear`, `/resume`) | the orb moves to the new session if it is idle | the orb moves to the new session | the orb moves to the new conversation |
-| Orb leaves | `SessionEnd` hook or the `codex resume` client closes | the window process exits (`SessionEnd` waits 1.5 s in case the window continues) | the window process exits | the window process exits (`SessionEnd` waits 1.5 s) | the window process exits |
+| | Codex | Claude Code | OpenCode | Muse Code | Antigravity | Freebuff |
+|---|---|---|---|---|---|---|
+| Orb appears | `SessionStart` hook, first prompt, or a detected `codex resume <id>` client | Detected window (placeholder `claude:<pid>` or the `--resume` id), `SessionStart` hook, or first prompt | Detected window (placeholder `opencode:<pid>`), `session.created`, or first prompt | Detected window (placeholder `muse:<pid>` or a `resume` UUID), `SessionStart` hook, or first prompt | Detected window (placeholder `agy:<pid>` or a `--conversation` UUID), `SessionStart` hook, or first prompt | Live chat folder under `~/.config/manicode/projects` (one per CLI window) |
+| Identity | session id | session id; owner = window process | session id; owner = window process found by folder | session id (`session_id`); owner = window process | conversation id, reported as `session_id`; owner = window process | `freebuff:<pid>`; owner = the CLI process read from its chat log |
+| Thinking | `UserPromptSubmit` | `UserPromptSubmit` | prompt hook | `UserPromptSubmit` | `PreInvocation` (fires before every model call) | `[send-message]` or `Start agent …` newer than the last finish in `log.jsonl` |
+| Speaking | `Stop`, questions, permissions → `/speak` | same | `session.execution.succeeded`, questions → `/speak` | `Stop` (`last_assistant_message`), questions, permissions → `/speak` | `Stop` (last `PLANNER_RESPONSE` in the transcript), `ask_question` / `ask_permission` → `/speak` | `Main prompt finished` → last assistant message: `<ForPrisma>` block or opening sentences |
+| Back to waiting | after speech; `Interrupt` hook | after speech; `StopFailure`; Escape noticed in the transcript | after speech; `session.execution.failed` or `interrupted` | after speech; `Interrupt` and `StopFailure` hooks | after speech; a failed `Stop` sends `interrupt` | with the same finish marker; `[response interrupted]` on Escape |
+| New conversation in the same window | new session | the orb moves to the new id (`/clear`, `/resume`) | the orb moves to the new session if it is idle | the orb moves to the new session | the orb moves to the new conversation | the same orb: the newest chat of that pid drives it |
+| Orb leaves | `SessionEnd` hook or the `codex resume` client closes | the window process exits (`SessionEnd` waits 1.5 s in case the window continues) | the window process exits | the window process exits (`SessionEnd` waits 1.5 s) | the window process exits | the CLI process exits |
 
 An orb never closes while its speech is playing or queued; it closes when that speech ends.
 
@@ -177,7 +178,7 @@ All requests except `/health` need the `X-Prisma-Token` header (the token is in 
 | `POST /session/end` | `session_id` | Ends the session's orb. |
 | `POST /stop` | — | Stops speech and every thinking state. |
 
-`source` is `codex`, `claude-code`, `opencode`, `muse` or `antigravity`; other sources use the overlay orb. `pid` is only honoured for Claude Code, OpenCode, Muse Code and Antigravity.
+`source` is `codex`, `claude-code`, `opencode`, `muse`, `antigravity` or `freebuff`; other sources use the overlay orb. `pid` is only honoured for Claude Code, OpenCode, Muse Code, Antigravity and Freebuff.
 
 ### 6.3 Hooks
 
@@ -223,14 +224,27 @@ OpenCode 2.x runs plugins inside one shared background service (`opencode serve 
 - `PreToolUse` questions are read from `toolCall.args`; the hook answers `{"decision":"allow"}` so that Antigravity's own policy (or the user) still decides, and any other answer would deny the tool.
 - The `<ForPrisma>` instructions are appended to `~/.gemini/config/AGENTS.md`, a global rules file loaded by every Antigravity surface.
 
-### 6.8 Monitors
+### 6.8 Freebuff
+
+Freebuff (the free build of Codebuff) has no user-installable lifecycle hooks, so Prisma reads what the CLI already writes: `<config>/projects/<project>/chats/<id>/` with `log.jsonl` and `chat-messages.json`, where `<config>` is `FREEBUFF_CONFIG_DIR` when absolute or `~/.config/manicode`.
+
+- Every `log.jsonl` line carries the CLI's own `pid`, so a chat folder maps to one window without guessing from the process table. `FreebuffSessions.chats` keeps only folders touched in the last 12 hours whose pid is still alive, and `AppDelegate` gives each pid `freebuff:<pid>`.
+- The turn runs between a start marker (`[send-message]`, `[message-queue] Processing next message`, `Start agent …`) and a finish marker (`Main prompt finished`, `[response interrupted]`, `Freebuff session over`). The markers are compared by position, so a subagent step after the finish does not resurrect a finished turn.
+- When a finish marker is newer than the one already spoken for that chat, the last `ai`/`assistant`/`agent` message is reduced to its `<ForPrisma>` block (present only if the project's instructions ask for it) or its first two sentences, capped at 320 characters at a word boundary. Reading a whole answer aloud would take minutes.
+- A window that starts another conversation (`/new`, `/history`) keeps the same orb: the newest chat of that pid drives it.
+- **Desconectar** writes `<support>/freebuff.disabled`; the monitor then closes the Freebuff orbs and stops reading. **Conectar** removes that file. No Freebuff file is ever written, and no `<ForPrisma>` instruction is installed, because the CLI has no global rules file.
+
+Limitations: no question or permission announcements (the CLI exposes no hook for them, and its log does not record the prompt), and a conversation whose files are unreadable simply gets no orb.
+
+### 6.9 Monitors
 
 Every 2 s a background timer (150 ms leeway) reads native agent argv (`CodexSessionsMonitor.agentProcesses()`: `proc_listallpids` and `KERN_PROCARGS2`). `AgentProcessSnapshot` groups records by executable once and detects all five agents without serializing argv back to text. It then applies the snapshot on the main thread:
 
 1. Updates `codex resume` sessions.
 2. Ends Claude Code, OpenCode, Muse Code and Antigravity orbs whose window process has exited.
-3. Gives new Claude Code, OpenCode, Muse Code and Antigravity windows their orbs, and ends idle OpenCode orphans.
-4. Schedules bounded transcript checks on a separate utility queue. A generation and offset check discard results from a previous turn.
+3. Gives new Claude Code, OpenCode, Muse Code, Antigravity and Freebuff windows their orbs, and ends idle OpenCode orphans.
+4. Reads Freebuff's chat folders on the same timer queue, applies the newest chat of each live CLI to its orb, and queues the spoken gist on a utility queue when a turn finishes.
+5. Schedules bounded transcript checks on a separate utility queue. A generation and offset check discard results from a previous turn.
 
 Existing resumed Codex orbs do not re-resolve metadata on every tick. `SessionMetadataResolver` batches requests on a serial utility queue, caches missing Claude transcripts for 30 s, caches transcript paths and file stamps, and checks the Codex title index once per batch interval. Hovered titles refresh on the monitor tick; only changed titles are published. Closed or handed-over sessions invalidate pending results and cached titles.
 
@@ -242,7 +256,7 @@ additionally observes loginwindow's undocumented distributed notifications
 (`com.apple.screenIsLocked` / `com.apple.screenIsUnlocked`). Their flags are
 independent so waking a display cannot resume a still-locked session.
 
-### 6.9 Connecting agents from Ajustes
+### 6.10 Connecting agents from Ajustes
 
 **Ajustes → Agentes** configures each agent without the repository. The app ships the integrations in `Prisma.app/Contents/Resources/plugin-dist`; pressing **Conectar** copies them to `~/Library/Application Support/Prisma/plugin-dist`, copies `on_stop.sh` and `on_turn.sh` to the support folder and points the Codex and Claude Code marketplaces at that copy.
 
@@ -293,6 +307,10 @@ swiftc -O -swift-version 5 -parse-as-library app/Sources/Prisma/OverlayView.swif
 # Display modes: cycle order, shortcut uniqueness, single-orb representative and drag clamping
 swiftc -parse-as-library app/Sources/Prisma/OrbDisplayMode.swift \
   tests/test_display_mode.swift -o /tmp/prisma-display-mode && /tmp/prisma-display-mode
+
+# Freebuff: config root, turn markers, live chat folders and the spoken reply
+swiftc -parse-as-library app/Sources/Prisma/FreebuffSessions.swift \
+  tests/test_freebuff_sessions.swift -o /tmp/prisma-freebuff && /tmp/prisma-freebuff
 
 # App icon: icns readable, ten sizes and bundle wiring
 bash tests/test_icon.sh
