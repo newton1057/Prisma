@@ -9,8 +9,8 @@ import time
 import urllib.error
 import urllib.request
 
-VERSION = '1.0.7'
-BUILD = 7
+VERSION = '1.0.8'
+BUILD = 8
 SUPPORT = Path(os.environ.get('LOCALAPPDATA', str(Path.home()))) / 'Prisma'
 RUNTIME = SUPPORT / 'runtime.json'
 CODE_BLOCK = re.compile(r'```[\s\S]*?```|~~~[\s\S]*?~~~|`[^`\n]*`')

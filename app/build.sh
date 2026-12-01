@@ -14,6 +14,7 @@ mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 
 cp "$BIN_DIR/Prisma" "$APP/Contents/MacOS/Prisma"
 cp "$PWD/Info.plist" "$APP/Contents/Info.plist"
+cp "$PWD/Prisma.icns" "$APP/Contents/Resources/Prisma.icns"
 chmod +x "$APP/Contents/MacOS/Prisma"
 
 # Integrations shipped inside the app so Ajustes can connect each agent

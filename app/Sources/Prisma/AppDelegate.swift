@@ -76,6 +76,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var localMouseMonitor: Any?
     private var hoverTimer: DispatchSourceTimer?
     private var hoveredOrbID: String?
+    private var draggingOrbID: String?
     private var hoverRegion: NSRect?
     private var hoverUpdateScheduled = false
     private var hoverTrackingUntil: TimeInterval = 0
@@ -88,11 +89,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var renderingSuspended: Bool { displayAsleep || sessionInactive || systemAsleep || screenLocked }
     private var hotKeyRef: EventHotKeyRef?
     private var screenHotKeyRef: EventHotKeyRef?
+    private var displayModeHotKeyRef: EventHotKeyRef?
     private var hotKeyHandler: EventHandlerRef?
     private var shortcutCancellable: AnyCancellable?
     private var screenShortcutCancellable: AnyCancellable?
+    private var displayModeShortcutCancellable: AnyCancellable?
+    private var displayModeCancellable: AnyCancellable?
+    private var singleOrbCenterCancellable: AnyCancellable?
     private var displayCancellable: AnyCancellable?
     private var placementCancellable: AnyCancellable?
+    private var displayModeMenuItem: NSMenuItem?
     private static weak var shared: AppDelegate?
 
     func applicationWillFinishLaunching(_ notification: Notification) {
@@ -122,6 +128,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             AppActivity.running = false
             self?.appState.isSpeaking = false
             self?.activeSpeechSession = nil
+            self?.updateSessionPresentation()
             if let finished { self?.finishClosingSessionIfReady(finished) }
             self?.playNextSpeech()
         }
@@ -167,6 +174,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         installHotKeyHandler()
         registerPositionHotKey(settings.positionShortcut)
         registerScreenHotKey(settings.screenShortcut)
+        registerDisplayModeHotKey(settings.displayModeShortcut)
+        applyDisplayMode()
         shortcutCancellable = settings.$positionShortcut
             .dropFirst()
             .receive(on: DispatchQueue.main)
@@ -178,6 +187,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             .receive(on: DispatchQueue.main)
             .sink { [weak self] shortcut in
                 self?.registerScreenHotKey(shortcut)
+            }
+        displayModeShortcutCancellable = settings.$displayModeShortcut
+            .dropFirst()
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] shortcut in
+                self?.registerDisplayModeHotKey(shortcut)
+            }
+        displayModeCancellable = settings.$displayMode
+            .dropFirst()
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in
+                self?.applyDisplayMode()
+            }
+        singleOrbCenterCancellable = settings.$singleOrbCenter
+            .dropFirst()
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] center in
+                self?.applySingleOrbCenter(center)
             }
         displayCancellable = settings.$targetDisplay
             .dropFirst()
@@ -226,6 +253,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         lockObservers.removeAll()
         if let existing = hotKeyRef { UnregisterEventHotKey(existing) }
         if let existingScreen = screenHotKeyRef { UnregisterEventHotKey(existingScreen) }
+        if let existingMode = displayModeHotKeyRef { UnregisterEventHotKey(existingMode) }
         if let handler = hotKeyHandler { RemoveEventHandler(handler) }
         if let globalMouseMonitor { NSEvent.removeMonitor(globalMouseMonitor) }
         if let localMouseMonitor { NSEvent.removeMonitor(localMouseMonitor) }
@@ -272,6 +300,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     self.orbActivity[id] = Date()
                     target.model.isThinking = true
                     target.show()
+                    if self.settings.displayMode == .single { self.updateSessionPresentation() }
                     self.watchTranscript(event.transcript_path, of: id)
                     return
                 }
@@ -408,6 +437,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if let previous, let target = handOver(previous, to: id) {
             target.agentSource = "opencode"
             closingSessions.remove(id)
+            if settings.displayMode != .all { updateSessionPresentation() }
             return target
         }
         return ensureSession(id, source: "opencode")
@@ -503,6 +533,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             target.agentSource = resolvedSource
             orbActivity[id] = Date()
             updateOrbMetadata(id, target: target)
+            if settings.displayMode != .all { updateSessionPresentation() }
             return target
         }
         let target = OverlayController(settings: settings)
@@ -513,12 +544,30 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         target.model.idlePhase = Double(phaseSeed % 628) / 100
         target.model.hasIdleState = true
         target.model.onActiveChange = { [weak self] in
-            self?.arrangeSessions()
+            self?.updateSessionPresentation()
         }
         target.onSelect = { [weak self, weak target] in
             guard let self, let target else { return }
+            // In single mode the orb represents every session: clicking it
+            // expands the row instead of focusing one terminal.
+            if self.settings.displayMode == .single {
+                self.settings.displayMode = .all
+                return
+            }
             if let key = self.sessionOverlays.first(where: { $0.value === target })?.key {
                 self.focusSession(key)
+            }
+        }
+        target.onDragStateChange = { [weak self, weak target] dragging in
+            guard let self, let target else { return }
+            if dragging {
+                self.draggingOrbID = self.sessionOverlays.first(where: { $0.value === target })?.key
+                self.hoverTimer?.cancel()
+                self.hoverTimer = nil
+            } else {
+                self.draggingOrbID = nil
+                self.refreshHoverRegion()
+                self.requestHoverUpdate()
             }
         }
         sessionOverlays[id] = target
@@ -526,11 +575,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if let owner { sessionProcesses[id] = owner }
         orbActivity[id] = Date()
         updateOrbMetadata(id, target: target)
-        arrangeSessions()
-        target.show()
-        refreshHoverRegion()
-        requestHoverUpdate()
-        trackHoverDuringMotion(for: 1.3)
+        if settings.displayMode == .all {
+            target.allowsVisibility = true
+            target.show()
+            arrangeSessions()
+        } else {
+            updateSessionPresentation(forceShow: true)
+        }
         return target
     }
 
@@ -688,6 +739,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     /// Places every session orb in the row; visible orbs slide to their new
     /// place, after `delay` when they close the gap left by a leaving orb.
+    /// In single mode only the representative orb is placed, centred.
     private func arrangeSessions(delay: TimeInterval = 0) {
         // The row moves as a whole on the chosen display (or active/pointer display).
         let screen = settings.resolvedScreen() ?? NSScreen.main ?? NSScreen.screens.first
@@ -695,17 +747,99 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             guard let orb = sessionOverlays[id] else { return OverlayController.inactiveSpacing }
             return orb.model.isActive ? OverlayController.activeSpacing : OverlayController.inactiveSpacing
         }
+        let representative = settings.displayMode == .single ? representativeSessionID() : nil
         for (index, id) in sessionOrder.enumerated() {
             guard let target = sessionOverlays[id] else { continue }
-            target.rowIndex = index
-            target.rowCount = sessionOrder.count
-            target.rowSlotWidths = widths
+            if let representative, id == representative {
+                target.rowIndex = 0
+                target.rowCount = 1
+                target.rowSlotWidths = [target.model.isActive
+                    ? OverlayController.activeSpacing
+                    : OverlayController.inactiveSpacing]
+            } else {
+                target.rowIndex = index
+                target.rowCount = sessionOrder.count
+                target.rowSlotWidths = widths
+            }
             target.rowScreen = screen
+            // A hidden orb retracts where it is instead of sliding to a slot
+            // it is about to leave.
+            guard target.allowsVisibility else { continue }
             target.reposition(animated: true, delay: delay)
         }
         refreshHoverRegion()
         requestHoverUpdate()
         trackHoverDuringMotion(for: delay + 1.3)
+    }
+
+    /// The session shown by the single orb: the one speaking, otherwise the
+    /// most recently active thinking session, otherwise the most recent one.
+    private func representativeSessionID() -> String? {
+        let ids = sessionOrder.filter { sessionOverlays[$0] != nil }
+        let thinking = Set(ids.filter { sessionOverlays[$0]?.model.isThinking == true })
+        let speaking = activeSpeechSession.flatMap { sessionOverlays[$0] != nil ? $0 : nil }
+        return SessionOrbRepresentative.pick(
+            order: ids,
+            activity: orbActivity,
+            thinking: thinking,
+            speaking: speaking
+        )
+    }
+
+    /// Applies the current display mode after a mode change or at launch.
+    private func applyDisplayMode() {
+        updateSessionPresentation(forceShow: true)
+        updateDisplayModeMenuItem()
+    }
+
+    /// Shows only the orbs the current display mode allows. `forceShow` also
+    /// brings back orbs that were hidden when the mode changed.
+    private func updateSessionPresentation(forceShow: Bool = false) {
+        let mode = settings.displayMode
+        let representative = mode == .single ? representativeSessionID() : nil
+        for (id, target) in sessionOverlays {
+            target.isRepresentative = (mode == .single && id == representative)
+            let allowed: Bool
+            switch mode {
+            case .all: allowed = true
+            case .hidden: allowed = false
+            case .single: allowed = (id == representative)
+            }
+            if target.allowsVisibility != allowed {
+                target.allowsVisibility = allowed
+                if allowed {
+                    target.show()
+                } else {
+                    target.hide(after: 0, force: true)
+                }
+            } else if allowed && forceShow {
+                target.show()
+            }
+        }
+        let mainAllowed = mode == .all || (mode == .single && representative == nil)
+        let mainWasAllowed = overlay.allowsVisibility
+        overlay.isRepresentative = mode == .single
+        overlay.allowsVisibility = mainAllowed
+        if !mainAllowed && mainWasAllowed {
+            overlay.hide(after: 0, force: true)
+        }
+        if mode == .single && representative == nil {
+            overlay.reposition(animated: true)
+        }
+        arrangeSessions()
+    }
+
+    /// Applies a dragged position to every single-orb candidate and moves the
+    /// visible one immediately.
+    private func applySingleOrbCenter(_ center: NSPoint?) {
+        for target in sessionOverlays.values { target.customCenter = center }
+        overlay.customCenter = center
+        guard settings.displayMode == .single else { return }
+        updateSessionPresentation()
+    }
+
+    private func updateDisplayModeMenuItem() {
+        displayModeMenuItem?.title = "Modo de visualización: \(settings.displayMode.title)"
     }
 
     private func observeRenderingAvailability() {
@@ -818,6 +952,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     /// Only the previous and new hovered orbs need a state or hit-test update.
     private func updateHoveredOrb() {
+        // A drag owns the pointer until mouse-up; moving the panel must not
+        // turn its own hit-testing off halfway through.
+        guard draggingOrbID == nil else { return }
         let mouse = NSEvent.mouseLocation
         var closestID: String?
         var closestDistance = CGFloat.greatestFiniteMagnitude
@@ -900,6 +1037,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func handleScreenClick() {
+        // In single mode the representative orb expands the row on click;
+        // focusing its terminal here would steal the click and fight dragging.
+        guard settings.displayMode != .single else { return }
         let mouse = NSEvent.mouseLocation
         var closestID: String?
         var closestDistance = CGFloat.greatestFiniteMagnitude
@@ -1044,6 +1184,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         guard let target = sessionOverlays.removeValue(forKey: id) else { return }
         discardOrbMetadata(id)
         if hoveredOrbID == id { hoveredOrbID = nil; target.model.isHovered = false; target.setInteractive(false) }
+        if draggingOrbID == id { draggingOrbID = nil }
         sessionOrder.removeAll { $0 == id }
         sessionProcesses[id] = nil
         codexProcesses[id] = nil
@@ -1056,7 +1197,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // Keep the controller alive until its liquid exit animation completes.
         DispatchQueue.main.asyncAfter(deadline: .now() + 1) { _ = target }
         // The neighbours start closing the gap once the bubble has begun to shrink.
-        arrangeSessions(delay: 0.18)
+        if settings.displayMode == .single {
+            updateSessionPresentation()
+        } else {
+            arrangeSessions(delay: 0.18)
+        }
         playNextSpeech()
     }
 
@@ -1070,6 +1215,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         speech.selectOverlay(target)
         activeSpeechSession = request.session_id
+        // In single mode the speaking session becomes the representative orb.
+        updateSessionPresentation()
         isSpeaking = true
         AppActivity.running = true
         appState.isSpeaking = true
@@ -1120,6 +1267,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         updaterMenuItem = updates
         menu.addItem(updates)
         menu.addItem(NSMenuItem(title: "Detener", action: #selector(stopAction), keyEquivalent: "."))
+        let displayMode = NSMenuItem(title: "Modo de visualización", action: #selector(cycleDisplayModeAction), keyEquivalent: "v")
+        displayModeMenuItem = displayMode
+        menu.addItem(displayMode)
         menu.addItem(NSMenuItem(title: "Cambiar posición de los orbes", action: #selector(cyclePositionAction), keyEquivalent: "p"))
         menu.addItem(NSMenuItem(title: "Cambiar de pantalla", action: #selector(cycleScreenAction), keyEquivalent: "m"))
         menu.addItem(.separator())
@@ -1153,6 +1303,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             DispatchQueue.main.async {
                 if id == 2 {
                     AppDelegate.shared?.settings.cycleScreen()
+                } else if id == 3 {
+                    AppDelegate.shared?.settings.cycleDisplayMode()
                 } else {
                     AppDelegate.shared?.settings.cyclePosition()
                 }
@@ -1201,6 +1353,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             0,
             &screenHotKeyRef
         )
+    }
+
+    private func registerDisplayModeHotKey(_ shortcut: DisplayModeShortcut) {
+        if let existing = displayModeHotKeyRef {
+            UnregisterEventHotKey(existing)
+            displayModeHotKeyRef = nil
+        }
+        guard let (keyCode, modifiers) = shortcut.carbonKey else { return }
+        let hotKeyID = EventHotKeyID(signature: OSType(0x5052534D), id: 3) // 'PRSM'
+        RegisterEventHotKey(
+            keyCode,
+            modifiers,
+            hotKeyID,
+            GetApplicationEventTarget(),
+            0,
+            &displayModeHotKeyRef
+        )
+    }
+
+    @objc private func cycleDisplayModeAction() {
+        settings.cycleDisplayMode()
     }
 
     @objc private func cyclePositionAction() {
@@ -1256,6 +1429,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         thinkingTranscripts.removeAll()
         speech.stop()
         for id in Array(closingSessions) { finishClosingSessionIfReady(id) }
+        updateSessionPresentation()
     }
 
     @objc private func stopAction() {

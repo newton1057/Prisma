@@ -138,7 +138,14 @@ struct TestOverlayMotion {
     }
 
     static func testHaloThemes() {
-        precondition(HaloTheme.allCases.count == 10, "expected 10 halo themes, got \(HaloTheme.allCases.count)")
+        precondition(HaloTheme.allCases.count == 11, "expected 11 halo themes, got \(HaloTheme.allCases.count)")
+        precondition(HaloTheme.allCases.last == .sinergia, "Sinergia is the single-orb palette")
+        let single = HaloTheme.sinergia.palette
+        for theme in HaloTheme.allCases where theme != .sinergia {
+            precondition(single.idlePrimary != theme.palette.idlePrimary
+                         || single.lowerBright != theme.palette.lowerBright,
+                         "\(theme): the single-orb palette must look different")
+        }
         for theme in HaloTheme.allCases {
             let stops = theme.palette.ringStops
             precondition(stops.count == 7 && stops.first == stops.last, "\(theme): ring palette must close seamlessly")

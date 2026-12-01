@@ -15,8 +15,39 @@ struct SettingsView: View {
         Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "1"
     }
 
+    /// The bundle icon, with a sane fallback when running from `swift run`.
+    private static var appIcon: NSImage {
+        if let icon = Bundle.main.image(forResource: "Prisma") { return icon }
+        return NSApp.applicationIconImage ?? NSImage()
+    }
+
     var body: some View {
         Form {
+            Section {
+                HStack(spacing: 12) {
+                    Image(nsImage: Self.appIcon)
+                        .resizable()
+                        .interpolation(.high)
+                        .frame(width: 52, height: 52)
+                        .accessibilityHidden(true)
+
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Prisma")
+                            .font(.title2.weight(.semibold))
+                        Text("Orbes que hablan por tus agentes")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+
+                    Spacer()
+
+                    Text("v\(Self.shortVersion) (\(Self.buildVersion))")
+                        .font(.caption.monospacedDigit())
+                        .foregroundStyle(.secondary)
+                }
+                .padding(.vertical, 4)
+            }
+
             if updater.state != .idle {
                 Section {
                     UpdateBanner(updater: updater, busy: appState.isSpeaking)
@@ -142,6 +173,36 @@ struct SettingsView: View {
                 }
             }
 
+            Section("Visualización") {
+                Picker("Modo", selection: $settings.displayMode) {
+                    ForEach(OrbDisplayMode.allCases) { mode in
+                        Text(mode.title).tag(mode)
+                    }
+                }
+
+                Picker("Atajo para cambiar modo", selection: $settings.displayModeShortcut) {
+                    ForEach(DisplayModeShortcut.allCases) { shortcut in
+                        Text(shortcut.title).tag(shortcut)
+                    }
+                }
+
+                Text(settings.displayMode.detail)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+
+                if settings.singleOrbCenter != nil {
+                    HStack {
+                        Text("El orbe único tiene una posición personalizada.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                        Spacer()
+                        Button("Restablecer posición") {
+                            settings.singleOrbCenter = nil
+                        }
+                    }
+                }
+            }
+
             Section("Animación") {
                 Picker("Pantalla", selection: $settings.targetDisplay) {
                     ForEach(settings.displayOptions()) { option in
@@ -178,7 +239,11 @@ struct SettingsView: View {
                 }
             }
 
-            Section("Color del halo por agente") {
+            Section("Colores del halo") {
+                HaloThemeRow(title: "Orbe único", selection: $settings.singleTheme)
+                Text("El orbe único del modo «Un solo orbe» usa esta paleta. Los orbes de cada agente usan las siguientes.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
                 HaloThemeRow(title: "Codex", selection: $settings.codexTheme)
                 HaloThemeRow(title: "Claude Code", selection: $settings.claudeTheme)
                 HaloThemeRow(title: "OpenCode", selection: $settings.openCodeTheme)

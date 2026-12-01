@@ -21,7 +21,9 @@ This document describes how the macOS orb is drawn and animated, how the row of 
 | File | Role |
 |---|---|
 | `app/Sources/Prisma/OverlayView.swift` | Animation model (`OverlayModel`, `SmoothBlend`, `OrbMotion`), the orb view (`SiriLiquidGlassOrbView`) and the beam (`PrismaBeam`). |
-| `app/Sources/Prisma/OverlayController.swift` | One borderless panel per orb: show and hide, position in the row, sliding. |
+| `app/Sources/Prisma/OverlayController.swift` | One borderless panel per orb: show and hide, position in the row, sliding, dragging the single orb. |
+| `app/Sources/Prisma/OrbDisplayMode.swift` | The three display modes, their shortcuts, representative selection and `OrbPlacement` screen clamping. |
+| `app/Prisma.icns` | App icon generated from the orb view; `tools/icon-renderer/` regenerates it and its README preview. |
 | `app/Sources/Prisma/AppDelegate.swift` | Session registry: which orb belongs to which session, process monitors, speech queue. |
 | `app/Sources/Prisma/AgentConnections.swift` | Connects Prisma with Codex, Claude Code, OpenCode, Muse Code and Antigravity from Ajustes: status, hooks, plugins, Codex hook trust. |
 | `app/Sources/Prisma/HTTPServer.swift` | Local API used by the hooks. |
@@ -110,7 +112,7 @@ The light is one beam with seven bands: two blooms, four spectral bands and an i
 - **End fade.** While the loop opens, its ends fade before they part (`endFade = smoothstep(0, 0.16, voice)` over the last 14 % of the length). The light retracts from the gap instead of being cut, and closing reverses it.
 - **Band offsets** run along the outward normal. The side below the core on the horizon faces the centre of the loop, so bands never cross while the beam bends.
 - **Pose features** are offsets weighted by the pose: audio waves and a lens-shaped thickness for voice; ripples, a travelling sweep, a slight ellipse and tilt for thinking; lobes, sliding folds and a thick inner glow for waiting. Loop-only motion is multiplied by `closure²`, so the open arc never wobbles.
-- **Colour follows the beam.** Each band is filled with a conic gradient centred on the arc's centre of curvature, with one stop for every fourth outline sample, placed at that sample's actual angle. Colours are blended in premultiplied space: the voice colours of the band, and the shared iridescent palette for thinking (opacity 1) and waiting (0.28). `HaloTheme` provides ten selectable colour palettes (the original Prisma amber/sapphire palette plus nine additional themes), configurable independently per agent (`codexTheme`, `claudeTheme`, `openCodeTheme`, `museTheme`, `antigravityTheme`) in Settings so each agent's orbs have their own halo colours across all three states.
+- **Colour follows the beam.** Each band is filled with a conic gradient centred on the arc's centre of curvature, with one stop for every fourth outline sample, placed at that sample's actual angle. Colours are blended in premultiplied space: the voice colours of the band, and the shared iridescent palette for thinking (opacity 1) and waiting (0.28). `HaloTheme` provides eleven selectable colour palettes (the original Prisma amber/sapphire palette plus ten additional themes), configurable independently per agent (`codexTheme`, `claudeTheme`, `openCodeTheme`, `museTheme`, `antigravityTheme`) and for the single representative orb (`singleTheme`, default **Sinergia**, lime and turquoise) in Settings so every orb has its own halo colours across all three states.
 - `outline(_:)` returns the band geometry without drawing it; `tests/test_overlay_motion.swift` uses it to check continuity.
 
 Bloom and spectral bands are drawn in one `Canvas` with two blurred layers (screen blend; blur 9→6 pt and 2.6→0.9 pt from voice to thinking). The core uses a second canvas (plus-lighter, blur 1.2→0.5 pt).
@@ -254,6 +256,26 @@ independent so waking a display cannot resume a still-locked session.
 
 Each row reports *Conectado*, *Falta: …* for a partial install, or that the agent's CLI is missing. Claude Code counts as connected when any Prisma marketplace root holds `plugin/plugin.json`, so an install made earlier by `install.sh` from the repository also counts. The hooks depend on `jq`; when it is missing the section shows a warning instead of failing silently. Codex may restart its app server after answering `hooks/list`, so the trust step uses two short sessions with the messages batched in each.
 
+### 6.10 Display modes
+
+**Ajustes → Visualización**, the menu bar and the global shortcut **⌃⌥V** cycle three modes:
+
+| Mode | Behaviour |
+|---|---|
+| **Orbes visibles** | The default: one orb per session in the row. |
+| **Orbes ocultos** | Every orb is hidden; thinking and speech still run, but `OverlayController.show()` is suppressed until the mode allows it again. |
+| **Un solo orbe** | One session orb represents all sessions. `SessionOrbRepresentative.pick` chooses the speaking session, otherwise the most recently active thinking session, otherwise the most recently active session. It is placed at the centre of the configured position and the other orbs retract. It uses the dedicated **Sinergia** palette by default (`singleTheme` in `SettingsStore`), selectable in **Ajustes → Colores del halo**. Dragging it stores its screen-space centre in `singleOrbCenter`; `OrbPlacement.clampedCenter` keeps it inside the nearest screen, including across monitors, and **Restablecer posición** clears it. Clicking it switches to **Orbes visibles**. |
+
+`OverlayController.allowsVisibility` gates direct `show()` calls from thinking and speech, so a hidden orb does not reappear. `applyDisplayMode()` applies the mode at launch and on changes; `updateSessionPresentation()` runs on session and speech state changes. The mode and its shortcut persist in `SettingsStore` (`displayMode`, `displayModeShortcut`).
+
+In **Un solo orbe**, `OverlayPanel` distinguishes a click from a drag with a 4 pt threshold. Dragging moves the panel directly and `OverlayController.currentOrbCenter()` converts its frame to a screen-space orb centre; `OrbPlacement.clampedCenter` clamps it to the nearest `NSScreen` using the orb's maximum radius, so it stays visible across displays. The centre persists as `singleOrbCenter` and is restored when the mode returns or the app relaunches; `OverlayController.customCenter` overrides `settings.position` only while the orb is the representative. Hover hit-testing is paused during the drag and refreshed on mouse-up.
+
+### 6.11 App icon
+
+`app/Prisma.icns` is generated from the same `SiriLiquidGlassOrbView` used on screen, so the logo cannot drift away from the orb's design. `tools/icon-renderer/render-icon.sh` compiles the current `OverlayView.swift` with the offline blur stand-in and composes a 1024×1024 PNG: a dark squircle on the macOS 824/1024 icon grid with the resting orb centred on it. `make-icns.sh` renders that master, builds every `iconutil` size and refreshes `docs/prisma-icon.png`, the README preview.
+
+The default pose is the **Prisma Original** palette while waiting: the amber and sapphire aura reads as a prism splitting light, and it is the state the orb spends most of its time in. The single orb's Sinergia palette stays a display-mode option. `app/Info.plist` names the file with `CFBundleIconFile`, `app/build.sh` copies it into `Contents/Resources`, and **Ajustes** shows the bundle icon in its header. `tests/test_icon.sh` checks the icns, its ten sizes and the bundle wiring; `check.sh` also compiles the renderer and verifies a 1024×1024 PNG.
+
 ## 7. Speech queue
 
 Requests are spoken one at a time in arrival order on the orb of their session (`playNextSpeech`); thinking ends when a session's speech starts. When an orb is handed over to a new session id, queued requests and the active speech move with it.
@@ -265,7 +287,15 @@ Requests are spoken one at a time in arrival order on the orb of their session (
 ```bash
 # Animation continuity: pose weights under random interruptions, beam geometry, seamless loop, row slide, resting
 swiftc -O -swift-version 5 -parse-as-library app/Sources/Prisma/OverlayView.swift \
+  app/Sources/Prisma/OrbDisplayMode.swift \
   app/Sources/Prisma/SettingsStore.swift tests/test_overlay_motion.swift -o /tmp/prisma-motion && /tmp/prisma-motion
+
+# Display modes: cycle order, shortcut uniqueness, single-orb representative and drag clamping
+swiftc -parse-as-library app/Sources/Prisma/OrbDisplayMode.swift \
+  tests/test_display_mode.swift -o /tmp/prisma-display-mode && /tmp/prisma-display-mode
+
+# App icon: icns readable, ten sizes and bundle wiring
+bash tests/test_icon.sh
 
 # Window detection for Claude Code, OpenCode, Muse Code and Antigravity
 swiftc -parse-as-library app/Sources/Prisma/CodexSessionsMonitor.swift app/Sources/Prisma/OpenCodeWindows.swift app/Sources/Prisma/ClaudeCodeWindows.swift \

@@ -195,6 +195,18 @@ final class SettingsStore: ObservableObject {
         didSet { defaults.set(screenShortcut.rawValue, forKey: Keys.screenShortcut) }
     }
 
+    @Published var displayMode: OrbDisplayMode {
+        didSet { defaults.set(displayMode.rawValue, forKey: Keys.displayMode) }
+    }
+
+    @Published var displayModeShortcut: DisplayModeShortcut {
+        didSet { defaults.set(displayModeShortcut.rawValue, forKey: Keys.displayModeShortcut) }
+    }
+
+    func cycleDisplayMode() {
+        displayMode = displayMode.next
+    }
+
     func cyclePosition() {
         let all = OverlayPosition.allCases
         guard let index = all.firstIndex(of: position) else {
@@ -287,6 +299,24 @@ final class SettingsStore: ObservableObject {
         didSet { defaults.set(antigravityTheme.rawValue, forKey: Keys.antigravityTheme) }
     }
 
+    /// Palette of the single orb that represents every session in
+    /// **Un solo orbe** mode.
+    @Published var singleTheme: HaloTheme {
+        didSet { defaults.set(singleTheme.rawValue, forKey: Keys.singleTheme) }
+    }
+
+    /// Screen-space centre chosen by dragging the single orb. `nil` means the
+    /// orb follows the configured position.
+    @Published var singleOrbCenter: NSPoint? {
+        didSet {
+            if let center = singleOrbCenter {
+                defaults.set(NSStringFromPoint(center), forKey: Keys.singleOrbCenter)
+            } else {
+                defaults.removeObject(forKey: Keys.singleOrbCenter)
+            }
+        }
+    }
+
     func theme(for source: String?) -> HaloTheme {
         switch source {
         case "codex": return codexTheme
@@ -343,12 +373,16 @@ final class SettingsStore: ObservableObject {
         static let positionShortcut = "positionShortcut"
         static let targetDisplay = "targetDisplay"
         static let screenShortcut = "screenShortcut"
+        static let displayMode = "displayMode"
+        static let displayModeShortcut = "displayModeShortcut"
         static let haloTheme = "haloTheme"
         static let codexTheme = "codexTheme"
         static let claudeTheme = "claudeTheme"
         static let openCodeTheme = "openCodeTheme"
         static let museTheme = "museTheme"
         static let antigravityTheme = "antigravityTheme"
+        static let singleTheme = "singleTheme"
+        static let singleOrbCenter = "singleOrbCenter"
         static let showThinking = "showThinking"
         static let showHoverInfo = "showHoverInfo"
         static let stayVisible = "stayVisible"
@@ -374,6 +408,8 @@ final class SettingsStore: ObservableObject {
             targetDisplay = "active"
         }
         screenShortcut = ScreenShortcut(rawValue: defaults.string(forKey: Keys.screenShortcut) ?? "") ?? .ctrlOptionM
+        displayMode = OrbDisplayMode(rawValue: defaults.string(forKey: Keys.displayMode) ?? "") ?? .all
+        displayModeShortcut = DisplayModeShortcut(rawValue: defaults.string(forKey: Keys.displayModeShortcut) ?? "") ?? .ctrlOptionV
         let fallbackTheme = HaloTheme(rawValue: defaults.string(forKey: Keys.haloTheme) ?? "") ?? .prisma
         haloTheme = fallbackTheme
         codexTheme = HaloTheme(rawValue: defaults.string(forKey: Keys.codexTheme) ?? "") ?? fallbackTheme
@@ -381,6 +417,8 @@ final class SettingsStore: ObservableObject {
         openCodeTheme = HaloTheme(rawValue: defaults.string(forKey: Keys.openCodeTheme) ?? "") ?? .aurora
         museTheme = HaloTheme(rawValue: defaults.string(forKey: Keys.museTheme) ?? "") ?? .nebula
         antigravityTheme = HaloTheme(rawValue: defaults.string(forKey: Keys.antigravityTheme) ?? "") ?? .esmeralda
+        singleTheme = HaloTheme(rawValue: defaults.string(forKey: Keys.singleTheme) ?? "") ?? .sinergia
+        singleOrbCenter = defaults.string(forKey: Keys.singleOrbCenter).map(NSPointFromString)
         showThinking = defaults.object(forKey: Keys.showThinking) as? Bool ?? true
         showHoverInfo = defaults.object(forKey: Keys.showHoverInfo) as? Bool ?? true
         stayVisible = defaults.object(forKey: Keys.stayVisible) as? Bool ?? true

@@ -7,12 +7,24 @@ MONITOR=(app/Sources/Prisma/CodexSessionsMonitor.swift)
 WINDOWS=(app/Sources/Prisma/OpenCodeWindows.swift app/Sources/Prisma/ClaudeCodeWindows.swift
          app/Sources/Prisma/MuseWindows.swift app/Sources/Prisma/AntigravityWindows.swift)
 swiftc -O -swift-version 5 -parse-as-library app/Sources/Prisma/OverlayView.swift \
+    app/Sources/Prisma/OrbDisplayMode.swift \
     app/Sources/Prisma/SettingsStore.swift tests/test_overlay_motion.swift -o "$BUILD/motion"
 "$BUILD/motion"
+swiftc -parse-as-library app/Sources/Prisma/OrbDisplayMode.swift \
+    tests/test_display_mode.swift -o "$BUILD/display-mode"
+"$BUILD/display-mode"
+bash tests/test_icon.sh
 sed 's/VisualEffectBlur(/HarnessBlur(/' app/Sources/Prisma/OverlayView.swift > "$BUILD/OverlayView.swift"
 swiftc -O -swift-version 5 -parse-as-library "$BUILD/OverlayView.swift" tools/orb-renderer/StandIn.swift \
     tests/test_orb_viewport.swift -o "$BUILD/viewport"
 "$BUILD/viewport"
+swiftc -O -swift-version 5 -parse-as-library "$BUILD/OverlayView.swift" tools/orb-renderer/StandIn.swift \
+    tools/icon-renderer/Icon.swift -o "$BUILD/icon-render"
+"$BUILD/icon-render" "$BUILD/icon.png" prisma idle 1.78 >/dev/null
+icon_width="$(sips -g pixelWidth "$BUILD/icon.png" | awk '/pixelWidth/ {print $2}')"
+icon_bytes="$(stat -f%z "$BUILD/icon.png")"
+[[ "$icon_width" == "1024" && "$icon_bytes" -gt 100000 ]]
+echo "Icon renderer passed"
 swiftc -parse-as-library "${MONITOR[@]}" "${WINDOWS[@]}" tests/test_agent_windows.swift -o "$BUILD/windows"
 "$BUILD/windows"
 swiftc "${MONITOR[@]}" tests/test_codex_sessions_monitor.swift -o "$BUILD/codex"

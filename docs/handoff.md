@@ -1,6 +1,6 @@
 # Handoff: orb animation and session orbs
 
-Date: 2026-11-17
+Date: 2026-11-30
 For: the next agent continuing work on Prisma (macOS)
 Technical reference: [Orb animation and session orbs](orb-and-sessions.md)
 
@@ -16,9 +16,30 @@ Technical reference: [Orb animation and session orbs](orb-and-sessions.md)
 - **v1.0.5 released (Muse Code + Antigravity).** Tag `v1.0.5`; one GitHub release carries `Prisma-1.0.5.dmg` (SHA-256 `12ca9b5c4cf3a6be3281ff7a1559ae34c5979e29f6ad86e987a2f1a162527aeb`) and `Prisma-Windows-1.0.5.zip` (SHA-256 `94705f3cc13e21b1978022ba87bd178eb9293f8ec48e8d33ddcdb0d6934b306b`), marked Latest. Both apps share 1.0.5 / build 5; the bucket serves `latest.json` and `windows-latest.json` at build 5 (macOS bucket ZIP `73e0034c82a51bf4ea693adeba6ae78d253cccc84da4baae08e4874c8d85e53e`). Verified: both signatures, sizes and hashes; the GitHub digest for the Windows ZIP equals the bucket hash; the macOS ZIP carries 1.0.5 / build 5 / `com.newton.prisma`, and the Windows ZIP carries `VERSION = '1.0.5'` / `BUILD = 5`, the updater files and the new agent integrations.
 - **v1.0.6 released (audio route recovery, speech watchdogs, session orb & Codex hook fixes).** Both macOS (`app/Info.plist`) and Windows (`windows/common.py`) share 1.0.6 / build 6; published with `tools/publicar.sh` to GitHub Releases (`v1.0.6`) and the `prisma-updates` bucket (`latest.json` and `windows-latest.json`). The local performance observation runs on a development build with version 1.0.6 and the first performance follow-up.
 - **v1.0.7 (build 7).** The macOS performance work below ships in version 1.0.7. Windows shares the version number and release page. See the [GitHub downloads](https://github.com/newton1057/Prisma/releases/tag/v1.0.7) and the [full performance report](performance-2026-11-17.md).
-- **Tests pass:** Swift (motion, themes, activity scale, window detection for all five agents, Codex monitor and `thread-writer-locks` `flock` check, agent connections including Muse Code and Antigravity, update manifest signature and SHA-256), Python (hooks including >120 KB Codex transcripts under `pipefail`; Windows app, speech watchdogs/mixer reset, orb renderer, layer packing, agent connections and signed updates, 66 tests), Node (OpenCode flow). Commands are in [section 8.1](orb-and-sessions.md#81-automated-tests) of the reference.
+- **Tests pass:** Swift (motion, display modes and drag clamping, themes, activity scale, window detection for all five agents, Codex monitor and `thread-writer-locks` `flock` check, agent connections including Muse Code and Antigravity, update manifest signature and SHA-256), icon (`iconutil`, ten sizes, bundle wiring), Python (hooks including >120 KB Codex transcripts under `pipefail`; Windows app, speech watchdogs/mixer reset, orb renderer, layer packing, agent connections and signed updates, 66 tests), Node (OpenCode flow). Commands are in [section 8.1](orb-and-sessions.md#81-automated-tests) of the reference.
 
 ## 2. What was done
+
+### App icon (2026-11-30)
+
+- Added `app/Prisma.icns`, generated from the real `SiriLiquidGlassOrbView` by `tools/icon-renderer/` instead of a hand-drawn asset. The master is a 1024×1024 PNG with the resting orb on a dark squircle on Apple's 824/1024 grid; `make-icns.sh` builds every `iconutil` size and refreshes `docs/prisma-icon.png`.
+- The icon uses the **Prisma Original** palette while waiting: the amber-and-sapphire aura reads as a prism splitting light. The single orb's Sinergia palette remains a display-mode option.
+- `app/Info.plist` declares `CFBundleIconFile` and `app/build.sh` copies the icon into `Contents/Resources`, so Finder, Spotlight and the app switcher show it.
+- **Ajustes** now opens with the bundle icon, the app name, the tagline and the version. The README header uses the icon instead of the ◈ glyph.
+- `tests/test_icon.sh` verifies the icns, its ten sizes, the plist/build wiring and the README preview; `check.sh` runs it and compiles the renderer to a 1024×1024 PNG.
+- Verified: `NSWorkspace.icon(forFile:)` resolves the bundle icon and `Bundle.image(forResource: "Prisma")` returns it; the Settings header renders at 52 pt. The app remains in **Orbes visibles** and the update bucket stays at 1.0.6.
+
+### Session display modes (2026-11-30)
+
+- Added `OrbDisplayMode` (`all`, `hidden`, `single`) and `DisplayModeShortcut` in `OrbDisplayMode.swift`, persisted by `SettingsStore` (`displayMode`, `displayModeShortcut`).
+- Global **⌃⌥V** cycles the modes; the menu bar item shows the current mode and **Ajustes → Visualización** selects it directly.
+- **Orbes ocultos** suppresses every orb, including thinking and speech, while voice keeps working. `OverlayController.allowsVisibility` gates `show()`.
+- **Un solo orbe** shows the speaking session, otherwise the most recently active thinking session, otherwise the most recently active session, centred at the configured position. Clicking it switches to **Orbes visibles**.
+- The single orb can be dragged anywhere on any connected screen. `OverlayPanel` separates a click from a drag with a 4 pt threshold, `OrbPlacement.clampedCenter` keeps it inside the nearest screen, and `SettingsStore.singleOrbCenter` persists the screen-space centre. **Ajustes → Visualización → Restablecer posición** clears it.
+- Added the **Sinergia** palette (`HaloTheme.sinergia`, lime and turquoise) as the single orb's default, selectable independently from the per-agent palettes with `SettingsStore.singleTheme` in **Ajustes → Colores del halo**. `OverlayController.isRepresentative` swaps the orb to that palette.
+- `SessionOrbRepresentative.pick` is pure and covered by `tests/test_display_mode.swift`; the motion test now compiles `OrbDisplayMode.swift` and checks the eleven themes.
+- Verified live with 13 sessions: **Orbes visibles** shows 13 panels, **Orbes ocultos** shows 0, and **Un solo orbe** shows 1. Clicking the single orb switched to **Orbes visibles** and deployed all 13; **⌃⌥V** cycled all → hidden → single → all. Dragged the single orb from the right edge to the centre, confirmed the stored centre survived a relaunch and that switching modes returned it to the same spot; **Restablecer posición** moved it back to the configured right edge.
+- Built and installed locally; not released. The update bucket remains at 1.0.6 on purpose until the next release.
 
 ### Codex session `01a19592-8739-7d53-89e1-7398f62ddfd2` (resume with `codex resume 01a19592-8739-7d53-89e1-7398f62ddfd2`)
 

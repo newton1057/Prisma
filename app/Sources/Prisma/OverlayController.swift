@@ -4,6 +4,16 @@ import Combine
 
 final class OverlayPanel: NSPanel {
     var onClick: (() -> Void)?
+    /// The single representative orb can be dragged; every other orb keeps
+    /// click-to-focus only.
+    var canDrag: () -> Bool = { false }
+    var onDragBegan: (() -> Void)?
+    var onDragEnded: (() -> Void)?
+    private var dragStartMouse: NSPoint?
+    private var dragStartOrigin: NSPoint?
+    private var didDrag = false
+    private let dragThreshold: CGFloat = 4
+
     override var canBecomeKey: Bool { false }
     override var canBecomeMain: Bool { false }
 
@@ -14,7 +24,36 @@ final class OverlayPanel: NSPanel {
     }
 
     override func mouseDown(with event: NSEvent) {
-        onClick?()
+        dragStartMouse = NSEvent.mouseLocation
+        dragStartOrigin = frame.origin
+        didDrag = false
+    }
+
+    override func mouseDragged(with event: NSEvent) {
+        guard let startMouse = dragStartMouse,
+              let startOrigin = dragStartOrigin,
+              canDrag() else { return }
+        let current = NSEvent.mouseLocation
+        let dx = current.x - startMouse.x
+        let dy = current.y - startMouse.y
+        if !didDrag {
+            guard hypot(dx, dy) >= dragThreshold else { return }
+            didDrag = true
+            onDragBegan?()
+        }
+        setFrameOrigin(NSPoint(x: startOrigin.x + dx, y: startOrigin.y + dy))
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        let dragged = didDrag
+        dragStartMouse = nil
+        dragStartOrigin = nil
+        didDrag = false
+        if dragged {
+            onDragEnded?()
+        } else {
+            onClick?()
+        }
     }
 
     init(contentRect: NSRect) {
@@ -63,12 +102,27 @@ final class OverlayController {
     private var transitionID: Int = 0
     private var glideLink: CADisplayLink?
     var keepsVisible = false
+    /// False while the selected display mode hides this orb. Thinking and
+    /// speech still call `show()`; it is ignored until the mode allows it.
+    var allowsVisibility = true
     var onSelect: (() -> Void)?
     var agentSource: String? {
         didSet {
             if oldValue != agentSource { updateTheme() }
         }
     }
+    /// True while this orb is the single orb that represents every session.
+    /// It then uses `settings.singleTheme` instead of the agent's palette.
+    var isRepresentative = false {
+        didSet {
+            if oldValue != isRepresentative { updateTheme() }
+        }
+    }
+    /// Screen-space centre chosen by dragging the representative orb. `nil`
+    /// means it follows `settings.position`.
+    var customCenter: NSPoint?
+    /// Tells the app to pause hover hit-testing while the orb is being dragged.
+    var onDragStateChange: ((Bool) -> Void)?
     var rowIndex = 0
     var rowCount = 1
     var rowSlotWidths: [CGFloat] = [OverlayController.activeSpacing]
@@ -86,6 +140,7 @@ final class OverlayController {
 
     init(settings: SettingsStore) {
         self.settings = settings
+        self.customCenter = settings.singleOrbCenter
         self.model.position = settings.position
         self.model.haloTheme = settings.theme(for: agentSource)
         self.model.showHoverInfo = settings.showHoverInfo
@@ -97,9 +152,10 @@ final class OverlayController {
                 settings.$claudeTheme,
                 settings.$openCodeTheme
             ),
-            Publishers.CombineLatest(
+            Publishers.CombineLatest3(
                 settings.$museTheme,
-                settings.$antigravityTheme
+                settings.$antigravityTheme,
+                settings.$singleTheme
             )
         )
         .receive(on: DispatchQueue.main)
@@ -119,10 +175,11 @@ final class OverlayController {
     }
 
     private func updateTheme() {
-        model.haloTheme = settings.theme(for: agentSource)
+        model.haloTheme = isRepresentative ? settings.singleTheme : settings.theme(for: agentSource)
     }
 
     func show() {
+        guard allowsVisibility else { return }
         hideWorkItem?.cancel()
         hideWorkItem = nil
         orderOutWorkItem?.cancel()
@@ -219,7 +276,10 @@ final class OverlayController {
     /// slides there (optionally after `delay`) instead of jumping.
     func reposition(animated: Bool = false, delay: TimeInterval = 0) {
         let sourceScreen = panel?.screen
-        setPlacement(settings.position)
+        // A freely placed single orb ignores the configured position.
+        if !(isRepresentative && customCenter != nil) {
+            setPlacement(settings.position)
+        }
         guard let panel else { return }
         position(panel, from: sourceScreen, animated: animated, delay: delay)
     }
@@ -228,6 +288,31 @@ final class OverlayController {
         let panel = OverlayPanel(contentRect: NSRect(origin: .zero, size: viewport.size))
         panel.onClick = { [weak self] in
             self?.onSelect?()
+        }
+        panel.canDrag = { [weak self] in
+            self?.isRepresentative == true
+        }
+        panel.onDragBegan = { [weak self] in
+            guard let self else { return }
+            self.hideWorkItem?.cancel()
+            self.hideWorkItem = nil
+            self.orderOutWorkItem?.cancel()
+            self.orderOutWorkItem = nil
+            self.stopGlide()
+            self.onDragStateChange?(true)
+        }
+        panel.onDragEnded = { [weak self] in
+            guard let self else { return }
+            self.onDragStateChange?(false)
+            guard self.isRepresentative, let center = self.currentOrbCenter() else { return }
+            let clamped = OrbPlacement.clampedCenter(
+                center,
+                radius: 99 * CGFloat(OverlayModel.activeScale),
+                screens: NSScreen.screens.map(\.frame)
+            )
+            self.customCenter = clamped
+            self.settings.singleOrbCenter = clamped
+            self.reposition(animated: true)
         }
         let hosting = NSHostingView(rootView: OverlayView(model: model))
         hosting.sizingOptions = []
@@ -271,73 +356,93 @@ final class OverlayController {
     }
 
     private func position(_ panel: NSPanel, from sourceScreen: NSScreen?, animated: Bool, delay: TimeInterval = 0) {
-        let connected = rowScreen.flatMap { row in NSScreen.screens.first { $0 == row } }
-        guard let screen = connected ?? settings.resolvedScreen() ?? NSScreen.main ?? NSScreen.screens.first else { return }
-        let frame = screen.frame
-        let size = OrbViewport.canvas
-        let origin: NSPoint
+        let target: NSPoint
+        let targetScreen: NSScreen
 
-        switch model.position {
-        case .top:
-            // Top edge of panel is flush with the physical top border of the screen (frame.maxY)
-            // so the orb emerges directly out of the top screen border and retracts back into it.
-            origin = NSPoint(x: frame.midX - size.width / 2, y: frame.maxY - size.height)
-        case .left:
-            // Left edge of panel is flush with the left border of the screen (frame.minX)
-            origin = NSPoint(x: frame.minX, y: frame.midY - size.height / 2)
-        case .right:
-            // Right edge of panel is flush with the right border of the screen (frame.maxX)
-            origin = NSPoint(x: frame.maxX - size.width, y: frame.midY - size.height / 2)
-        case .bottom:
-            // Bottom edge of panel is flush with the bottom border of the screen (frame.minY)
-            origin = NSPoint(x: frame.midX - size.width / 2, y: frame.minY)
-        case .center:
-            origin = NSPoint(x: frame.midX - size.width / 2, y: frame.midY - size.height / 2)
-        case .corner:
-            origin = NSPoint(x: frame.maxX - size.width, y: frame.minY)
-        }
-
-        // The panels have transparent margins; position the visible circles,
-        // not the edges of those larger panels, next to one another. Active
-        // orbs claim a wider slot so their neighbours slide aside smoothly.
-        let horizontal: CGFloat
-        let vertical: CGFloat
-        if model.position == .left || model.position == .right {
-            let rowsPerColumn = max(1, Int((frame.height - 60) / Self.activeSpacing))
-            let col = rowIndex / rowsPerColumn
-            let first = col * rowsPerColumn
-            let count = min(rowsPerColumn, rowCount - first)
-            let item = rowIndex - first
-            let heights = (first ..< first + count).map { index in
-                index < rowSlotWidths.count ? rowSlotWidths[index] : Self.inactiveSpacing
-            }
-            let totalHeight = heights.reduce(0, +)
-            let fromTop = heights.prefix(item).reduce(0, +) + (heights.indices.contains(item) ? heights[item] / 2 : 0)
-            vertical = totalHeight / 2 - fromTop
-            horizontal = CGFloat(col) * Self.activeSpacing * (model.position == .left ? 1 : -1)
+        if isRepresentative, let customCenter {
+            let now = Date().timeIntervalSinceReferenceDate
+            let radius = 99 * CGFloat(model.currentScale(at: now))
+            let center = OrbPlacement.clampedCenter(
+                customCenter,
+                radius: 99 * CGFloat(OverlayModel.activeScale),
+                screens: NSScreen.screens.map(\.frame)
+            )
+            guard let screen = NSScreen.screens.first(where: { $0.frame.contains(center) })
+                    ?? NSScreen.main ?? NSScreen.screens.first else { return }
+            targetScreen = screen
+            let orb = Self.orbCenter(for: model.position, radius: radius)
+            target = NSPoint(x: center.x - (orb.x - viewport.minX),
+                             y: center.y - (orb.y - viewport.minY))
         } else {
-            let columns = max(1, Int((frame.width - 20) / Self.activeSpacing))
-            let row = rowIndex / columns
-            let first = row * columns
-            let count = min(columns, rowCount - first)
-            let column = rowIndex - first
-            let widths = (first ..< first + count).map { index in
-                index < rowSlotWidths.count ? rowSlotWidths[index] : Self.inactiveSpacing
+            let connected = rowScreen.flatMap { row in NSScreen.screens.first { $0 == row } }
+            guard let screen = connected ?? settings.resolvedScreen() ?? NSScreen.main ?? NSScreen.screens.first else { return }
+            targetScreen = screen
+            let frame = screen.frame
+            let size = OrbViewport.canvas
+            let origin: NSPoint
+
+            switch model.position {
+            case .top:
+                // Top edge of panel is flush with the physical top border of the screen (frame.maxY)
+                // so the orb emerges directly out of the top screen border and retracts back into it.
+                origin = NSPoint(x: frame.midX - size.width / 2, y: frame.maxY - size.height)
+            case .left:
+                // Left edge of panel is flush with the left border of the screen (frame.minX)
+                origin = NSPoint(x: frame.minX, y: frame.midY - size.height / 2)
+            case .right:
+                // Right edge of panel is flush with the right border of the screen (frame.maxX)
+                origin = NSPoint(x: frame.maxX - size.width, y: frame.midY - size.height / 2)
+            case .bottom:
+                // Bottom edge of panel is flush with the bottom border of the screen (frame.minY)
+                origin = NSPoint(x: frame.midX - size.width / 2, y: frame.minY)
+            case .center:
+                origin = NSPoint(x: frame.midX - size.width / 2, y: frame.midY - size.height / 2)
+            case .corner:
+                origin = NSPoint(x: frame.maxX - size.width, y: frame.minY)
             }
-            let totalWidth = widths.reduce(0, +)
-            let centerInRow = widths.prefix(column).reduce(0, +) + (widths.indices.contains(column) ? widths[column] / 2 : 0)
-            let lastHalf = (widths.last ?? Self.inactiveSpacing) / 2
-            horizontal = model.position == .corner
-                ? centerInRow - (totalWidth - lastHalf)
-                : centerInRow - totalWidth / 2
-            vertical = CGFloat(row) * Self.activeSpacing * (model.position == .bottom || model.position == .corner ? 1 : -1)
+
+            // The panels have transparent margins; position the visible circles,
+            // not the edges of those larger panels, next to one another. Active
+            // orbs claim a wider slot so their neighbours slide aside smoothly.
+            let horizontal: CGFloat
+            let vertical: CGFloat
+            if model.position == .left || model.position == .right {
+                let rowsPerColumn = max(1, Int((frame.height - 60) / Self.activeSpacing))
+                let col = rowIndex / rowsPerColumn
+                let first = col * rowsPerColumn
+                let count = min(rowsPerColumn, rowCount - first)
+                let item = rowIndex - first
+                let heights = (first ..< first + count).map { index in
+                    index < rowSlotWidths.count ? rowSlotWidths[index] : Self.inactiveSpacing
+                }
+                let totalHeight = heights.reduce(0, +)
+                let fromTop = heights.prefix(item).reduce(0, +) + (heights.indices.contains(item) ? heights[item] / 2 : 0)
+                vertical = totalHeight / 2 - fromTop
+                horizontal = CGFloat(col) * Self.activeSpacing * (model.position == .left ? 1 : -1)
+            } else {
+                let columns = max(1, Int((frame.width - 20) / Self.activeSpacing))
+                let row = rowIndex / columns
+                let first = row * columns
+                let count = min(columns, rowCount - first)
+                let column = rowIndex - first
+                let widths = (first ..< first + count).map { index in
+                    index < rowSlotWidths.count ? rowSlotWidths[index] : Self.inactiveSpacing
+                }
+                let totalWidth = widths.reduce(0, +)
+                let centerInRow = widths.prefix(column).reduce(0, +) + (widths.indices.contains(column) ? widths[column] / 2 : 0)
+                let lastHalf = (widths.last ?? Self.inactiveSpacing) / 2
+                horizontal = model.position == .corner
+                    ? centerInRow - (totalWidth - lastHalf)
+                    : centerInRow - totalWidth / 2
+                vertical = CGFloat(row) * Self.activeSpacing * (model.position == .bottom || model.position == .corner ? 1 : -1)
+            }
+            target = NSPoint(x: origin.x + horizontal + viewport.minX, y: origin.y + vertical + viewport.minY)
         }
-        let target = NSPoint(x: origin.x + horizontal + viewport.minX, y: origin.y + vertical + viewport.minY)
 
         let current = panel.frame.origin
         let distance = hypot(target.x - current.x, target.y - current.y)
         // Resizing around a screen edge can temporarily change panel.screen.
-        let canSlide = animated && !model.isRenderingSuspended && panel.isVisible && model.visible && sourceScreen?.frame == frame
+        let canSlide = animated && !model.isRenderingSuspended && panel.isVisible && model.visible && sourceScreen?.frame == targetScreen.frame
         guard canSlide, distance > 0.5 || glideLink != nil else {
             stopGlide()
             panel.setFrameOrigin(target)
@@ -353,6 +458,16 @@ final class OverlayController {
             duration: duration
         )
         startGlide(panel)
+    }
+
+    /// Screen-space centre of the visible orb, matching `hoverDistance`.
+    private func currentOrbCenter() -> NSPoint? {
+        guard let panel else { return nil }
+        let now = Date().timeIntervalSinceReferenceDate
+        let radius = 99 * CGFloat(model.currentScale(at: now))
+        let center = Self.orbCenter(for: model.position, radius: radius)
+        return NSPoint(x: panel.frame.minX - viewport.minX + center.x,
+                       y: panel.frame.minY - viewport.minY + center.y)
     }
 
     /// Distance from `screenPoint` to this orb's centre when the pointer lies

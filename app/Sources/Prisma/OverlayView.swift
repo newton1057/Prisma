@@ -13,6 +13,7 @@ enum HaloTheme: String, CaseIterable, Identifiable {
     case artico
     case atardecer
     case platino
+    case sinergia
 
     var id: String { rawValue }
 
@@ -28,6 +29,7 @@ enum HaloTheme: String, CaseIterable, Identifiable {
         case .artico: return "Cristal Ártico (Hielo y Plata)"
         case .atardecer: return "Atardecer (Coral e Índigo)"
         case .platino: return "Luz de Luna (Platino y Perla)"
+        case .sinergia: return "Sinergia (Lima y Turquesa)"
         }
     }
 
@@ -199,6 +201,22 @@ enum HaloTheme: String, CaseIterable, Identifiable {
                 coreTint: SIMD3(0.98, 0.98, 0.95),
                 idlePrimary: SIMD3(0.68, 0.74, 0.86),
                 idleSecondary: SIMD3(0.28, 0.32, 0.42)
+            )
+        case .sinergia:
+            // Default palette for the single orb that stands in for every
+            // session: lime and turquoise, distinct from the per-agent defaults.
+            return Palette(
+                upperDeep: SIMD3(0.30, 0.68, 0.08),
+                upperBright: SIMD3(0.58, 1.00, 0.16),
+                upperMid: SIMD3(0.78, 1.00, 0.34),
+                upperHighlight: SIMD3(0.95, 1.00, 0.78),
+                lowerDeep: SIMD3(0.00, 0.50, 0.44),
+                lowerBright: SIMD3(0.00, 0.82, 0.68),
+                lowerMid: SIMD3(0.24, 1.00, 0.80),
+                lowerHighlight: SIMD3(0.82, 1.00, 0.95),
+                coreTint: SIMD3(0.97, 1.00, 0.80),
+                idlePrimary: SIMD3(0.08, 0.80, 0.64),
+                idleSecondary: SIMD3(0.02, 0.26, 0.24)
             )
         }
     }

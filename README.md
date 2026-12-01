@@ -1,6 +1,8 @@
 <div align="center">
 
-# ◈ Prisma
+<img src="docs/prisma-icon.png" width="112" alt="Prisma logo">
+
+# Prisma
 
 ### Your agent finished. Prisma tells you about it.
 
@@ -23,8 +25,9 @@ An animated floating orb appears with each notification. Prisma can also lower b
 - **Completion and question notifications.** Hear updates and requests for information or confirmation from Codex, Claude Code, OpenCode, Muse Code, and Antigravity.
 - **Summaries made for listening.** Agents are instructed to add a short voice block to their responses; Prisma extracts and cleans it before speaking.
 - **A choice of voices.** Use Edge Neural TTS, local Piper, or a system voice. The default is Ava Multilingual; if Edge fails, Prisma tries Piper and then the system voice.
-- **Configurable orb.** Choose its position, whether it remains visible briefly after speaking, and independent halo color themes (10 palettes) for Codex, Claude Code, OpenCode, Muse Code, and Antigravity.
+- **Configurable orb.** Choose its position, whether it remains visible briefly after speaking, and independent halo color themes (11 palettes) for Codex, Claude Code, OpenCode, Muse Code, Antigravity, and the single representative orb.
 - **Interactive session orbs (macOS).** Waiting orbs stay compact and semi-transparent (50% opacity) so you can see behind them, expand individually to 95% opacity when thinking, speaking, or hovered, unfold a liquid-glass info capsule with the agent name and session title on hover, and focus their exact terminal window and tab when clicked.
+- **Three display modes (macOS).** Show one orb per session, hide every orb while keeping voice notifications, or show a single dynamic orb that represents all sessions—with its own **Sinergia** lime-and-turquoise palette, configurable in Ajustes—that you can drag anywhere on screen and click to expand the full row. Cycle them with **⌃⌥V**.
 - **Adjustable background audio.** Temporarily lower background audio while Prisma speaks, or disable ducking altogether.
 
 ## Requirements
@@ -99,7 +102,7 @@ This creates one GitHub release with the macOS DMG and the Windows ZIP, marks it
 
 Download the latest `Prisma-Windows-<version>.zip` from [Releases](https://github.com/newton1057/Prisma/releases/latest), extract it, and double-click **Instalar Prisma.cmd**. Windows SmartScreen may ask you to confirm; choose **More info → Run anyway**. The installer needs no administrator rights.
 
-Prisma checks a signed manifest at launch and every six hours and updates itself from **Ajustes → Actualizaciones**. Versions 1.0.2 and earlier must install 1.0.6 by hand once; from that version on, updates arrive on their own. The release flow is the shared one described above, which also publishes the Windows ZIP to the bucket and writes `windows-latest.json` last.
+Prisma checks a signed manifest at launch and every six hours and updates itself from **Ajustes → Actualizaciones**. Versions 1.0.2 and earlier must install 1.0.3 by hand once; from that version on, updates arrive on their own. The release flow is the shared one described above, which also publishes the Windows ZIP to the bucket and writes `windows-latest.json` last.
 
 Alternatively, clone the repository and run the installer in PowerShell:
 
@@ -151,6 +154,8 @@ Codex, Claude Code, OpenCode, Muse Code, and Antigravity sessions have separate 
 
 On macOS, the default wait and brake take about 5.6 seconds in total. Prisma also pauses orb rendering and session polling while the screen is locked or asleep. See the [performance report](docs/performance-2026-11-17.md) for measured CPU, memory, and animation results.
 
+**Ajustes → Visualización** chooses how the session orbs appear. **Orbes visibles** keeps one orb per session, **Orbes ocultos** hides every orb while voice notifications keep working, and **Un solo orbe** shows one dynamic orb for all sessions—the speaking one, otherwise the most recently active—which you can drag anywhere on any connected screen and click to switch back to the full row. Its position is remembered; **Restablecer posición** returns it to the configured position. The global shortcut **⌃⌥V** cycles the three modes; the menu bar and Ajustes offer the same action.
+
 - **Codex:** Prisma detects open `codex resume <session-id>` terminal clients, including ones already running when Prisma starts, and removes their orbs after those clients close and their queued speech finishes. Other Codex sessions use its session and prompt hooks; depending on the client, an empty session may not emit its start hook until the first prompt, and disconnecting a terminal can leave the underlying session running rather than emit a session-end hook.
 - **Claude Code:** every open Claude Code window has an orb, including windows opened before Prisma started. Its hooks report the window's process, so the orb stays in place when the window moves to another conversation (`/clear`, `/resume`) and leaves when the window closes, even if Claude Code could not send its session-end hook.
 - **Muse Code:** every open `muse` window has an orb, including windows opened before Prisma started. Its user hooks report the window's process and the turn events; the Stop hook carries the final message, and `request_user_input` questions are announced with their options.
@@ -166,7 +171,8 @@ The current app interface uses Spanish labels. On macOS, open **Prisma → Ajust
 | **Speed** | 0.8× to 1.2×. |
 | **Background audio** | Enable or disable ducking and adjust its strength. |
 | **Animation** | Target display (any connected monitor, active display, or pointer display), global shortcut to switch displays (`⌃⌥M` by default), orb position (top/bottom row, left/right vertical column, center, or corner), global shortcut to cycle positions (`⌃⌥P` by default), thinking mode, how long it stays visible afterward, and whether waiting orbs come to rest. |
-| **Halo color by agent** | Independent halo palette (10 themes) for Codex, Claude Code, OpenCode, Muse Code, and Antigravity across waiting, thinking, and voice states. |
+| **Visualización** | All session orbs, hidden orbs, or a single representative orb that can be dragged anywhere and whose position is remembered; global shortcut to cycle the modes (`⌃⌥V` by default) and a button to reset the custom position. |
+| **Halo colors** | Independent halo palette (11 themes) for Codex, Claude Code, OpenCode, Muse Code, and Antigravity across waiting, thinking, and voice states, plus a dedicated palette for the single representative orb. |
 | **Agentes** | Connect or disconnect Codex, Claude Code, OpenCode, Muse Code, and Antigravity. Shows whether each integration is connected, incomplete, or unavailable because its CLI is not installed. It covers local sessions only. |
 
 On macOS, ducking is enabled by default and affects the **output device's global volume**, including calls and notifications. By default, it lowers the volume to 35% of its previous level and restores it afterward. Devices whose volume cannot be controlled by macOS are skipped. See [Background audio](docs/audio-ducking.md) for details and limitations. Windows uses per-session ducking; see the [Windows guide](docs/windows.md).
