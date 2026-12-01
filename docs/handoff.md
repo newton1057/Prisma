@@ -17,6 +17,7 @@ Technical reference: [Orb animation and session orbs](orb-and-sessions.md)
 - **v1.0.6 released (audio route recovery, speech watchdogs, session orb & Codex hook fixes).** Both macOS (`app/Info.plist`) and Windows (`windows/common.py`) share 1.0.6 / build 6; published with `tools/publicar.sh` to GitHub Releases (`v1.0.6`) and the `prisma-updates` bucket (`latest.json` and `windows-latest.json`). The local performance observation runs on a development build with version 1.0.6 and the first performance follow-up.
 - **v1.0.7 (build 7).** The macOS performance work below ships in version 1.0.7. Windows shares the version number and release page. See the [GitHub downloads](https://github.com/newton1057/Prisma/releases/tag/v1.0.7) and the [full performance report](performance-2026-11-17.md).
 - **v1.0.8 released (display modes, draggable single orb, app icon).** Tag `v1.0.8` points at `7aa400b` on `origin/main`. One GitHub release carries `Prisma-1.0.8.dmg` (SHA-256 `f0e684568579de3274b9fa66096794dfa02d8c41d3744f6f5bf580e6b573f0c9`) and `Prisma-Windows-1.0.8.zip` (SHA-256 `0516862f2f767ed358a0e43e4ae78df8df8dce0231466dfe4d656d27b0f3d083`), marked Latest. Both apps share 1.0.8/build 8; the bucket serves `latest.json` and `windows-latest.json` at build 8 (macOS ZIP `cc0d1e90ebb26e5daf7fc56286d0d7991797f6f7ea7a83112dcf94127eeaafb8`, 2,224,666 bytes; Windows ZIP `0516862f2f767ed358a0e43e4ae78df8df8dce0231466dfe4d656d27b0f3d083`). Verified: manifests and signatures, package version/build, the app icon and 13 live orbs after installing the packaged build.
+- **GitHub Actions is blocked by a billing lock.** The Windows workflow fails before running any step ("The job was not started because your account is locked due to a billing issue"). Releases are still published manually with `tools/publicar.sh`; resolve the billing issue to get green checks again.
 - **Tests pass:** Swift (motion, display modes and drag clamping, themes, activity scale, window detection for all five agents, Codex monitor and `thread-writer-locks` `flock` check, agent connections including Muse Code and Antigravity, update manifest signature and SHA-256), icon (`iconutil`, ten sizes, bundle wiring), Python (hooks including >120 KB Codex transcripts under `pipefail`; Windows app, speech watchdogs/mixer reset, orb renderer, layer packing, agent connections and signed updates, 66 tests), Node (OpenCode flow). Commands are in [section 8.1](orb-and-sessions.md#81-automated-tests) of the reference.
 
 ## 2. What was done
@@ -28,7 +29,7 @@ Technical reference: [Orb animation and session orbs](orb-and-sessions.md)
 - `app/Info.plist` declares `CFBundleIconFile` and `app/build.sh` copies the icon into `Contents/Resources`, so Finder, Spotlight and the app switcher show it.
 - **Ajustes** now opens with the bundle icon, the app name, the tagline and the version. The README header uses the icon instead of the ◈ glyph.
 - `tests/test_icon.sh` verifies the icns, its ten sizes, the plist/build wiring and the README preview; `check.sh` runs it and compiles the renderer to a 1024×1024 PNG.
-- Verified: `NSWorkspace.icon(forFile:)` resolves the bundle icon and `Bundle.image(forResource: "Prisma")` returns it; the Settings header renders at 52 pt. The app remains in **Orbes visibles** and the update bucket stays at 1.0.6.
+- Verified: `NSWorkspace.icon(forFile:)` resolves the bundle icon and `Bundle.image(forResource: "Prisma")` returns it; the Settings header renders at 52 pt. The app remains in **Orbes visibles**; the 1.0.8 release is recorded above.
 
 ### Session display modes (2026-11-30)
 
@@ -40,7 +41,7 @@ Technical reference: [Orb animation and session orbs](orb-and-sessions.md)
 - Added the **Sinergia** palette (`HaloTheme.sinergia`, lime and turquoise) as the single orb's default, selectable independently from the per-agent palettes with `SettingsStore.singleTheme` in **Ajustes → Colores del halo**. `OverlayController.isRepresentative` swaps the orb to that palette.
 - `SessionOrbRepresentative.pick` is pure and covered by `tests/test_display_mode.swift`; the motion test now compiles `OrbDisplayMode.swift` and checks the eleven themes.
 - Verified live with 13 sessions: **Orbes visibles** shows 13 panels, **Orbes ocultos** shows 0, and **Un solo orbe** shows 1. Clicking the single orb switched to **Orbes visibles** and deployed all 13; **⌃⌥V** cycled all → hidden → single → all. Dragged the single orb from the right edge to the centre, confirmed the stored centre survived a relaunch and that switching modes returned it to the same spot; **Restablecer posición** moved it back to the configured right edge.
-- Built and installed locally; not released. The update bucket remains at 1.0.6 on purpose until the next release.
+- Built and installed locally; released as 1.0.8 (build 8). See the release entry above.
 
 ### Codex session `01a19592-8739-7d53-89e1-7398f62ddfd2` (resume with `codex resume 01a19592-8739-7d53-89e1-7398f62ddfd2`)
 
@@ -285,4 +286,4 @@ Ordered by priority. Each one should be verified the way this work was: tests, f
    - Verify the real `session.created` payload; only the mocked test covers it.
    - If prompts expose a client id, use it to tell apart windows in the same folder.
 6. **Claude Code one-shot runs.** Decide with the user whether `claude -p` runs should show an orb at all; the hook PID's process arguments can tell them apart.
-7. **Windows parity.** The Windows app has none of these features; its orb was not checked for the idle-redraw cost.
+7. **Windows parity.** The Windows app has none of these features, including the 1.0.8 display modes and the generated app icon; its orb was not checked for the idle-redraw cost.
