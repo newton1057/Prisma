@@ -374,6 +374,18 @@ Look at the contact sheet before claiming a transition is smooth: knots, slits, 
 - **Frame rate.** Screen recordings and window polling cannot measure 60 fps reliably. For a real number, count frames inside the app with a temporary build: log from the `TimelineView` closure or from `stepGlide`, then remove the logging.
 - **Main-thread load:** `sample <pid> 5`.
 - **OpenCode window without a prompt:** `script -q /dev/null opencode` in a folder opens a real terminal window; close it with `pkill -f "script -q /dev/null"`.
+- **A Freebuff window without a real CLI session.** The app reads `FREEBUFF_CONFIG_DIR` at launch, so a fixture chat can drive the whole path while the real history stays untouched. Start the app from its binary inside one command: a process left behind when a shell command ends is killed with it.
+
+  ```bash
+  ROOT=/tmp/freebuff-test; CHAT="$ROOT/projects/Demo/chats/c1"
+  mkdir -p "$CHAT"; sleep 600 & FAKE=$!
+  printf '{"pid":%s,"msg":"[send-message] …"}\n{"pid":%s,"msg":"Start agent …"}\n' "$FAKE" "$FAKE" > "$CHAT/log.jsonl"
+  echo '[{"variant":"ai","content":"Prueba de Freebuff."}]' > "$CHAT/chat-messages.json"
+  pkill -x Prisma
+  FREEBUFF_CONFIG_DIR="$ROOT" ~/Applications/Prisma.app/Contents/MacOS/Prisma &
+  ```
+
+  Appending `Main prompt finished` finishes the turn; appending the same marker again must stay silent, and a new `[send-message]` plus a new finish marker must speak again. Speech is audible and also measurable: with ducking enabled, `osascript -e 'output volume of (get volume settings)'` dips while the notice plays and returns to its previous level. Finish with `pkill -x Prisma`, `kill $FAKE`, `rm -rf "$ROOT"`, then relaunch the app normally.
 
 ## 9. Known limitations
 
