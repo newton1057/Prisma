@@ -1,5 +1,5 @@
-Prisma para Windows 1.0.9
-=========================
+Prisma para Windows 1.0.10
+==========================
 
 Prisma lee en voz alta las respuestas de Codex, Claude Code, OpenCode, Muse
 Code y Antigravity, y muestra un orbe animado mientras habla. La app vive en

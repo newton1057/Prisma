@@ -44,6 +44,7 @@ struct TestAgentConnections {
         testOpenCode(installer: installer, paths: paths)
         testMuse(installer: installer, paths: paths)
         testAntigravity(installer: installer, paths: paths)
+        testFreebuff(installer: installer, paths: paths)
         testMissingCLI(installer: installer)
 
         if failures > 0 {
@@ -320,6 +321,48 @@ struct TestAgentConnections {
         try? installer.remove(.antigravity)
         expect(!fm.fileExists(atPath: paths.antigravityHooks.path),
                "disconnecting removes a hooks file that only held Prisma")
+    }
+
+    // MARK: Freebuff
+
+    static func testFreebuff(installer: AgentInstaller, paths: AgentPaths) {
+        print("Freebuff")
+        expect(installer.status(for: .freebuff, cliAvailable: true).state == .incomplete,
+               "reports missing instructions before Freebuff rules are installed")
+
+        let warnings = (try? installer.install(.freebuff)) ?? []
+        expect(warnings.contains { $0.contains("Reinicia las ventanas de Freebuff") },
+               "warns to restart open Freebuff windows")
+        expect(installer.status(for: .freebuff, cliAvailable: true).state == .connected,
+               "reports connected once ~/.AGENTS.md has the ForPrisma block")
+        let defaultAgents = paths.home.appendingPathComponent(".AGENTS.md")
+        let defaultContents = (try? String(contentsOf: defaultAgents, encoding: .utf8)) ?? ""
+        expect(defaultContents.contains("<ForPrisma>"),
+               "writes ~/.AGENTS.md when no global Freebuff file exists")
+
+        try? installer.remove(.freebuff)
+        expect(installer.status(for: .freebuff, cliAvailable: true).state == .disconnected,
+               "disconnecting sets the disabled switch")
+        expect(!fm.fileExists(atPath: defaultAgents.path),
+               "disconnecting removes ~/.AGENTS.md when it only held Prisma")
+
+        // When the user already keeps ~/.claude.md, reuse it instead of
+        // creating ~/.AGENTS.md (which would shadow ~/.claude.md in Freebuff).
+        let claudeDotfile = paths.home.appendingPathComponent(".claude.md")
+        try? "# Mis reglas\n".write(to: claudeDotfile, atomically: true, encoding: .utf8)
+        _ = try? installer.install(.freebuff)
+        expect(!fm.fileExists(atPath: defaultAgents.path),
+               "does not shadow an existing ~/.claude.md with ~/.AGENTS.md")
+        let claudeContents = (try? String(contentsOf: claudeDotfile, encoding: .utf8)) ?? ""
+        expect(claudeContents.contains("# Mis reglas") && claudeContents.contains("<ForPrisma>"),
+               "appends the ForPrisma block to ~/.claude.md preserving user rules")
+
+        try? installer.remove(.freebuff)
+        let claudeAfter = (try? String(contentsOf: claudeDotfile, encoding: .utf8)) ?? ""
+        expect(claudeAfter.contains("# Mis reglas") && !claudeAfter.contains("<ForPrisma>"),
+               "disconnecting keeps the user's own rules in ~/.claude.md")
+        try? fm.removeItem(at: claudeDotfile)
+        try? fm.removeItem(at: paths.freebuffDisabled)
     }
 
     // MARK: Helpers

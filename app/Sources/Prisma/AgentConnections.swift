@@ -132,8 +132,28 @@ struct AgentPaths {
     }
 
     var freebuffProjects: URL { freebuffConfig.appendingPathComponent("projects", isDirectory: true) }
-    /// Written by Disconnect; Freebuff needs no installed files.
+    /// Written by Disconnect; Freebuff needs no hooks or plugin.
     var freebuffDisabled: URL { support.appendingPathComponent(FreebuffSessions.disabledFile) }
+
+    /// Freebuff's only user-wide instructions: the first of `~/.agents.md` and
+    /// `~/.claude.md` (names matched without case) that exists, as the CLI
+    /// reads them. With neither, `~/.AGENTS.md` is created, so an existing
+    /// `~/.claude.md` is never shadowed by a new file.
+    var freebuffAgents: URL {
+        let fm = FileManager.default
+        let names = ((try? fm.contentsOfDirectory(atPath: home.path)) ?? []).sorted()
+        for wanted in ["agents.md", "claude.md"] {
+            if let name = names.first(where: { name in
+                guard name.hasPrefix("."), name.dropFirst().lowercased() == wanted else { return false }
+                var isDir: ObjCBool = false
+                let path = home.appendingPathComponent(name).path
+                return fm.fileExists(atPath: path, isDirectory: &isDir) && !isDir.boolValue
+            }) {
+                return home.appendingPathComponent(name)
+            }
+        }
+        return home.appendingPathComponent(".AGENTS.md")
+    }
 }
 
 // MARK: - Shell
@@ -353,6 +373,11 @@ struct AgentInstaller {
             if FileManager.default.fileExists(atPath: paths.freebuffDisabled.path) {
                 return AgentConnection(kind: kind, state: .disconnected, detail: "No conectado")
             }
+            // Its chats are read either way; the instructions make it write
+            // the short spoken summary.
+            if !instructionInstalled(paths.freebuffAgents) {
+                return AgentConnection(kind: kind, state: .incomplete, detail: "Falta: instrucciones")
+            }
             return AgentConnection(kind: kind, state: .connected, detail: "Conectado (historial local)")
         }
     }
@@ -414,10 +439,11 @@ struct AgentInstaller {
 
     @discardableResult
     func install(_ kind: AgentKind) throws -> [String] {
-        // Freebuff needs nothing installed: Prisma reads the chats it writes.
-        if kind == .freebuff { return installFreebuff() }
-
         try stageResources()
+        // Freebuff needs no hooks: Prisma reads the chats it writes and only
+        // adds the voice instructions.
+        if kind == .freebuff { return try installFreebuff() }
+
         try installScripts()
 
         switch kind {
@@ -426,18 +452,21 @@ struct AgentInstaller {
         case .openCode: return try installOpenCode()
         case .muse: return try installMuse()
         case .antigravity: return try installAntigravity()
-        case .freebuff: return installFreebuff()
+        case .freebuff: return try installFreebuff()
         }
     }
 
-    /// Freebuff has no hooks or plugin to install, so connecting only clears the
-    /// switch that Disconnect leaves behind.
-    private func installFreebuff() -> [String] {
+    /// Freebuff has no hooks or plugin. Connecting clears the switch that
+    /// Disconnect leaves behind and adds the ForPrisma block to the user-wide
+    /// instructions file the CLI reads, so its answers end with a summary.
+    private func installFreebuff() throws -> [String] {
         try? FileManager.default.removeItem(at: paths.freebuffDisabled)
-        guard FileManager.default.fileExists(atPath: paths.freebuffProjects.path) else {
-            return ["Ejecuta freebuff una vez en una carpeta para que Prisma encuentre su historial."]
+        try appendAgentsBlock(to: paths.freebuffAgents, replaceShortFile: false)
+        var warnings = ["Reinicia las ventanas de Freebuff abiertas para que lean las instrucciones de voz."]
+        if !FileManager.default.fileExists(atPath: paths.freebuffProjects.path) {
+            warnings.append("Ejecuta freebuff una vez en una carpeta para que Prisma encuentre su historial.")
         }
-        return []
+        return warnings
     }
 
     private func installCodex() throws -> [String] {
@@ -553,6 +582,7 @@ struct AgentInstaller {
         case .freebuff:
             try? FileManager.default.createDirectory(at: paths.support, withIntermediateDirectories: true)
             _ = FileManager.default.createFile(atPath: paths.freebuffDisabled.path, contents: Data())
+            removeAgentsBlock(from: paths.freebuffAgents)
         }
     }
 

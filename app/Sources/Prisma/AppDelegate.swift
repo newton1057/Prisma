@@ -57,6 +57,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var freebuffProjects: [String: String] = [:]
     /// Chat driving each Freebuff orb, so a conversation switch is noticed.
     private var freebuffChats: [String: String] = [:]
+    /// When each Freebuff chat was first seen: turns that ended earlier are
+    /// history and are not spoken again after a relaunch.
+    private var freebuffFirstSeen: [String: Date] = [:]
     /// Agent process behind each Claude Code and OpenCode orb, so the orb
     /// follows its window to a new conversation and leaves when it closes.
     private var sessionProcesses: [String: Int32] = [:]
@@ -378,7 +381,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         timer.setEventHandler { [weak self] in
             let snapshot = CodexSessionsMonitor.agentProcesses().map(AgentProcessSnapshot.init)
             // Freebuff has no hooks: its own chat folders say what each window is doing.
-            let freebuffChats = FreebuffSessions.chats(root: FreebuffSessions.configRoot())
+            let freebuffDisabled = FileManager.default.fileExists(
+                atPath: AppPaths.appSupport.appendingPathComponent(FreebuffSessions.disabledFile).path
+            )
+            let freebuffChats = freebuffDisabled ? [] : FreebuffSessions.chats(root: FreebuffSessions.configRoot())
             DispatchQueue.main.async { [weak self] in
                 guard let self else { return }
                 guard !self.renderingSuspended, self.sessionMonitorGeneration == generation else { return }
@@ -503,48 +509,65 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             newest[chat.pid] = chat
         }
 
+        let now = Date()
         for (pid, chat) in newest {
+            guard FreebuffSessions.processIsAlive(pid) else { continue }
             let id = "freebuff:\(pid)"
-            let target = ensureSession(id, source: "freebuff", pid: Int(pid))
-            let project = chat.directory.deletingLastPathComponent().deletingLastPathComponent()
-            if freebuffProjects[id] != project.path {
-                freebuffProjects[id] = project.path
-                orbFolders[id] = project.path
+            // Only a new or closing orb goes through ensureSession: calling it on
+            // every scan re-resolved the title and kept the orb looking active.
+            let target: OverlayController
+            if let existing = sessionOverlays[id], !closingSessions.contains(id) {
+                target = existing
+            } else {
+                target = ensureSession(id, source: "freebuff", pid: Int(pid))
+                orbActivity[id] = now
+            }
+            if freebuffProjects[id] == nil {
+                // The window's working directory names the orb, as for the
+                // other agents; Freebuff's per-project folder is the fallback.
+                let folder = OpenCodeWindows.workingDirectory(of: pid)
+                    ?? chat.directory.deletingLastPathComponent().deletingLastPathComponent().path
+                freebuffProjects[id] = folder
+                orbFolders[id] = folder
+                updateOrbMetadata(id, target: target)
             }
             if freebuffChats[id] != chat.id {
                 freebuffChats[id] = chat.id
+                orbActivity[id] = now
                 updateOrbMetadata(id, target: target)
             }
-            orbActivity[id] = Date()
-
-            if chat.working {
-                if !target.model.isThinking {
-                    target.model.isThinking = true
-                    if settings.displayMode == .single { updateSessionPresentation() }
+            let firstSight = freebuffFirstSeen[chat.id] == nil
+            if firstSight {
+                if freebuffFirstSeen.count > 256 {
+                    let active = Set(chats.map(\.id))
+                    freebuffFirstSeen = freebuffFirstSeen.filter { active.contains($0.key) }
                 }
-            } else if target.model.isThinking {
-                target.model.isThinking = false
+                freebuffFirstSeen[chat.id] = now
+            }
+
+            if chat.working != target.model.isThinking {
+                target.model.isThinking = chat.working
+                orbActivity[id] = now
                 if settings.displayMode == .single { updateSessionPresentation() }
             }
 
-            guard !chat.working, let marker = chat.finishMarker,
-                  freebuffSpoken[chat.id] != marker else { continue }
-            freebuffSpoken[chat.id] = marker
-            if freebuffSpoken.count > 256 { freebuffSpoken = [chat.id: marker] }
-            let directory = chat.directory
-            freebuffQueue.async { [weak self] in
-                guard let text = FreebuffSessions.replyText(in: directory) else { return }
-                DispatchQueue.main.async {
-                    guard let self, self.sessionOverlays[id] != nil else { return }
-                    self.handleSpeak(SpeakRequest(
-                        text: text,
-                        cwd: project.path,
-                        session_id: id,
-                        source: "freebuff",
-                        pid: Int(pid)
-                    ))
-                }
+            guard !chat.working, let finish = chat.finish,
+                  freebuffSpoken[chat.id] != finish.marker else { continue }
+            if freebuffSpoken.count > 256 {
+                let active = Set(chats.map(\.id))
+                freebuffSpoken = freebuffSpoken.filter { active.contains($0.key) }
             }
+            freebuffSpoken[chat.id] = finish.marker
+            // An Escape or a closed session is not announced, and a turn that
+            // ended before Prisma first saw the chat (at launch, or a chat
+            // reopened from /history) was not just finished.
+            let seen = freebuffFirstSeen[chat.id] ?? now
+            let fresh = finish.date.map { $0 >= seen.addingTimeInterval(-10) } ?? !firstSight
+            guard finish.completed, fresh else { continue }
+            speakFreebuffReply(
+                id: id, chatID: chat.id, pid: pid, folder: freebuffProjects[id],
+                directory: chat.directory, turnStartedAt: chat.turnStartedAt, marker: finish.marker
+            )
         }
 
         // A conversation folder deleted from under a live window leaves its orb
@@ -553,6 +576,39 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             guard sessionOverlays[id]?.model.isThinking == true,
                   Date().timeIntervalSince(orbActivity[id] ?? .distantPast) > 60 else { continue }
             sessionOverlays[id]?.model.isThinking = false
+        }
+    }
+
+    /// Reads a finished Freebuff turn's reply and queues it for voice. The CLI
+    /// saves the transcript around the moment it logs the finish, so a reply
+    /// that is not there yet is retried for a few seconds.
+    private func speakFreebuffReply(
+        id: String, chatID: String, pid: Int32, folder: String?,
+        directory: URL, turnStartedAt: Date?, marker: String, attempt: Int = 0
+    ) {
+        freebuffQueue.asyncAfter(deadline: .now() + (attempt == 0 ? 0 : 0.5)) { [weak self] in
+            let reply = FreebuffSessions.reply(in: directory, turnStartedAt: turnStartedAt)
+            DispatchQueue.main.async {
+                guard let self, self.sessionOverlays[id] != nil,
+                      self.freebuffSpoken[chatID] == marker else { return }
+                switch reply {
+                case .text(let text):
+                    self.handleSpeak(SpeakRequest(
+                        text: text,
+                        cwd: folder,
+                        session_id: id,
+                        source: "freebuff",
+                        pid: Int(pid)
+                    ))
+                case .pending where attempt < 16:
+                    self.speakFreebuffReply(
+                        id: id, chatID: chatID, pid: pid, folder: folder, directory: directory,
+                        turnStartedAt: turnStartedAt, marker: marker, attempt: attempt + 1
+                    )
+                case .pending, .silent:
+                    break
+                }
+            }
         }
     }
 

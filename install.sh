@@ -379,6 +379,21 @@ if shutil.which('agy') or antigravity.exists():
         }],
     }
     write(hooks_path, data)
+
+freebuff_dir_env = (os.environ.get('FREEBUFF_CONFIG_DIR') or '').strip()
+freebuff_config = Path(freebuff_dir_env) if freebuff_dir_env.startswith('/') else config_home / 'manicode'
+if shutil.which('freebuff') or freebuff_config.exists():
+    home = Path.home()
+    entries = sorted(os.listdir(home))
+    target = None
+    for wanted in ('agents.md', 'claude.md'):
+        for name in entries:
+            if name.startswith('.') and name[1:].lower() == wanted and (home / name).is_file():
+                target = home / name
+                break
+        if target:
+            break
+    append_block(target or (home / '.AGENTS.md'))
 PY
 
 echo "⚙️  Creando configuración local…"
@@ -404,7 +419,7 @@ open "$HOME/Applications/Prisma.app"
 
 cat <<EOF
 
-✅ Prisma instalado en Codex, Claude Code, OpenCode, Muse Code y Antigravity.
+✅ Prisma instalado en Codex, Claude Code, OpenCode, Muse Code, Antigravity y Freebuff.
 
 - App: ~/Applications/Prisma.app
 - Datos: $SUPPORT
