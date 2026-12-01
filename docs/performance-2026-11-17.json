@@ -217,16 +217,16 @@
       "maximum_channel_difference_0_255": 0
     }
   },
-  "long_run_status": "recording, not yet a completed 24-hour verification",
+  "long_run_status": "completed 24-hour observation; spans two builds (intentional mid-run install), not a single-build leak test",
   "observation": {
     "started_utc": "2026-11-17T19:22:35.252783+00:00",
     "expected_end_utc": "2026-11-18T19:22:35.252783+00:00",
-    "samples_seen": 539,
-    "last_sample_utc": "2026-11-18T04:20:47.636743+00:00",
+    "samples_seen": 1441,
+    "last_sample_utc": "2026-11-18T19:22:35.386059+00:00",
     "sample_interval_seconds": 60,
     "heap_interval_seconds": 21600,
     "log": "../tmp/performance-2026-11-17/soak-24h.jsonl",
-    "elapsed_hours": 8.97,
+    "elapsed_hours": 24.0000014056136,
     "dispatch_source_checks": [
       {
         "elapsed_seconds": 0.00011683395132422447,
@@ -236,7 +236,139 @@
         "elapsed_seconds": 21607.933760875138,
         "objects": 213
       }
-    ]
+    ],
+    "completed_utc": "2026-11-18T19:22:35.386059+00:00",
+    "pids": [
+      62821,
+      89250
+    ],
+    "process_change_utc": "2026-11-18T04:28:47.683016+00:00",
+    "process_change_elapsed_seconds": 32772,
+    "summary": {
+      "cpu_percent": {
+        "samples": 1439,
+        "median": 5.6857571200962636e-05,
+        "mean": 0.061784548289363445,
+        "p95": 0.4392557556930721,
+        "max": 0.8401113627814782
+      },
+      "footprint_bytes": {
+        "samples": 1441,
+        "median": 103236712,
+        "mean": 107488042.6814712,
+        "p95": 161875072,
+        "max": 222627040
+      },
+      "resident_bytes": {
+        "samples": 1441,
+        "median": 52379648,
+        "mean": 48117852.38029146,
+        "p95": 96485376,
+        "max": 168542208
+      },
+      "wakeups_per_second": {
+        "samples": 1439,
+        "median": 0.36661519542045107,
+        "mean": 18.846810891029094,
+        "p95": 143.70226690175676,
+        "max": 179.2274233187863
+      }
+    },
+    "segments": [
+      {
+        "pid": 62821,
+        "samples": 546,
+        "start_utc": "2026-11-17T19:22:35.288954+00:00",
+        "end_utc": "2026-11-18T04:27:47.678353+00:00",
+        "elapsed_seconds": 32712.33568037511,
+        "app_bytes": 2096338,
+        "footprint_bytes": {
+          "samples": 546,
+          "median": 91128912.0,
+          "mean": 100165115.13553114,
+          "p95": 162333800,
+          "max": 222627040
+        },
+        "resident_bytes": {
+          "samples": 546,
+          "median": 73170944.0,
+          "mean": 80146807.09157509,
+          "p95": 119816192,
+          "max": 168542208
+        },
+        "cpu_percent": {
+          "samples": 545,
+          "median": 5.619942303692137e-05,
+          "mean": 0.0550508656190232,
+          "p95": 0.42435836108118064,
+          "max": 0.8401113627814782
+        },
+        "wakeups_per_second": {
+          "samples": 545,
+          "median": 0.36662146529598855,
+          "mean": 16.418686255014205,
+          "p95": 141.75830843854237,
+          "max": 168.23845171724994
+        },
+        "dispatch_source_checks": [
+          {
+            "elapsed_seconds": 0.00011683395132422447,
+            "objects": 416
+          },
+          {
+            "elapsed_seconds": 21607.933760875138,
+            "objects": 213
+          }
+        ]
+      },
+      {
+        "pid": 89250,
+        "samples": 895,
+        "start_utc": "2026-11-18T04:28:47.683016+00:00",
+        "end_utc": "2026-11-18T19:22:35.386059+00:00",
+        "elapsed_seconds": 53627.66476191697,
+        "app_bytes": 2125074,
+        "footprint_bytes": {
+          "samples": 895,
+          "median": 103236712,
+          "mean": 111955437.58659218,
+          "p95": 160498792,
+          "max": 186975384
+        },
+        "resident_bytes": {
+          "samples": 895,
+          "median": 10715136,
+          "mean": 28578400.679329608,
+          "p95": 84508672,
+          "max": 141918208
+        },
+        "cpu_percent": {
+          "samples": 894,
+          "median": 5.6918807425766776e-05,
+          "mean": 0.06588953380987288,
+          "p95": 0.44474786261802407,
+          "max": 0.7039706381487455
+        },
+        "wakeups_per_second": {
+          "samples": 894,
+          "median": 0.3666123777376168,
+          "mean": 20.327043471150027,
+          "p95": 143.90757020882427,
+          "max": 179.2274233187863
+        },
+        "dispatch_source_checks": [
+          {
+            "elapsed_seconds": 43213.67424208415,
+            "objects": 222
+          },
+          {
+            "elapsed_seconds": 64821.82782183401,
+            "objects": 221
+          }
+        ]
+      }
+    ],
+    "caveat": "The run spans two builds because the newer build was installed 9.1 hours in. It shows no CPU runaway or timer pile-up, but it is not a single-build 24-hour leak test; the first process footprint climbed before the replacement."
   },
   "installed_sha256": "86084b2f1c92a46fc3063175ef66201c955332539aa21c5bf0014153774f2d6e",
   "smaller_orb_windows": {
@@ -513,5 +645,32 @@
       }
     },
     "mac_app_bytes": 2125074
+  },
+  "release_1_0_8": {
+    "version": "1.0.8",
+    "build": 8,
+    "github_release": "https://github.com/newton1057/Prisma/releases/tag/v1.0.8",
+    "github_installers": {
+      "Prisma-1.0.8.dmg": {
+        "sha256": "f0e684568579de3274b9fa66096794dfa02d8c41d3744f6f5bf580e6b573f0c9",
+        "bytes": 2302238
+      },
+      "Prisma-Windows-1.0.8.zip": {
+        "sha256": "0516862f2f767ed358a0e43e4ae78df8df8dce0231466dfe4d656d27b0f3d083",
+        "bytes": 67295
+      }
+    },
+    "bucket_packages": {
+      "macOS": {
+        "sha256": "cc0d1e90ebb26e5daf7fc56286d0d7991797f6f7ea7a83112dcf94127eeaafb8",
+        "bytes": 2224666,
+        "path": "versiones/1.0.8/Prisma-1.0.8.zip"
+      },
+      "Windows": {
+        "sha256": "0516862f2f767ed358a0e43e4ae78df8df8dce0231466dfe4d656d27b0f3d083",
+        "bytes": 67295,
+        "path": "windows/versiones/1.0.8/Prisma-Windows-1.0.8.zip"
+      }
+    }
   }
 }

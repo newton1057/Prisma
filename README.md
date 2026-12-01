@@ -28,6 +28,7 @@ An animated floating orb appears with each notification. Prisma can also lower b
 - **Configurable orb.** Choose its position, whether it remains visible briefly after speaking, and independent halo color themes (11 palettes) for Codex, Claude Code, OpenCode, Muse Code, Antigravity, and the single representative orb.
 - **Interactive session orbs (macOS).** Waiting orbs stay compact and semi-transparent (50% opacity) so you can see behind them, expand individually to 95% opacity when thinking, speaking, or hovered, unfold a liquid-glass info capsule with the agent name and session title on hover, and focus their exact terminal window and tab when clicked.
 - **Three display modes (macOS).** Show one orb per session, hide every orb while keeping voice notifications, or show a single dynamic orb that represents all sessions—with its own **Sinergia** lime-and-turquoise palette, configurable in Ajustes—that you can drag anywhere on screen and click to expand the full row. Cycle them with **⌃⌥V**.
+- **A logo made from the orb.** The app icon is rendered from the same orb code, so Finder, Spotlight and **Ajustes** show the same design.
 - **Adjustable background audio.** Temporarily lower background audio while Prisma speaks, or disable ducking altogether.
 
 ## Requirements
@@ -201,7 +202,7 @@ For Windows, see the [Windows guide](docs/windows.md). The following tips apply 
 
 **Edge doesn't speak or I'm offline.** Try Piper or Apple in settings. If Piper cannot be found, run `./setup_voice.sh` followed by `./install.sh` and check again.
 
-**The orb appears on another screen.** On multi-monitor setups, it may appear on the screen macOS considers primary. Explicit display selection is not yet available; you can change the orb's position in settings.
+**The orb appears on another screen.** Open **Ajustes → Animación → Pantalla** and choose a connected display, the active display or the pointer display, or press **⌃⌥M** to send the row to the next monitor. In **Un solo orbe**, drag it to the screen you want; Prisma remembers the position.
 
 **The volume stayed low.** Prisma attempts to restore it after speaking and on normal exit. If the process is forcibly stopped or crashes, adjust the volume in macOS. You can disable ducking in settings.
 
@@ -214,6 +215,7 @@ plugin/              Agent integrations, hooks, and skill
 docs/                Research, technical decisions, and roadmap
 tests/               Swift, Python, and Node tests for the app, hooks, and plugins
 tools/orb-renderer/  Offline frame-by-frame renderer for the orb animation
+tools/icon-renderer/ Renders the app icon from the same orb code
 samples/             Voice samples
 setup_voice.sh       Prepares voice dependencies and model
 install.sh           Builds and installs Prisma and its integrations

@@ -1,7 +1,7 @@
 # Orb animation and session orbs on macOS
 
-Date: 2026-11-05
-Status: implemented and verified on macOS 27.2 (Apple Silicon) with Codex, Claude Code and OpenCode 2.2.5; Muse Code 1.4 and Antigravity CLI 1.3 integration added (hook mechanics verified, model replies pending billing). See the [handoff notes](handoff.md).
+Date: 2026-11-30
+Status: implemented and verified on macOS 27.2 (Apple Silicon) with Codex, Claude Code and OpenCode 2.2.5; Muse Code 1.4 and Antigravity CLI 1.3 integration added (hook mechanics verified, model replies pending billing). Display modes, the draggable single orb and the generated app icon ship in 1.0.8. See the [handoff notes](handoff.md).
 
 This document describes how the macOS orb is drawn and animated, how the row of session orbs is laid out, and how each agent's sessions reach their orb. User-facing behavior is in the [README](../README.md#settings).
 
@@ -274,7 +274,7 @@ In **Un solo orbe**, `OverlayPanel` distinguishes a click from a drag with a 4 p
 
 `app/Prisma.icns` is generated from the same `SiriLiquidGlassOrbView` used on screen, so the logo cannot drift away from the orb's design. `tools/icon-renderer/render-icon.sh` compiles the current `OverlayView.swift` with the offline blur stand-in and composes a 1024×1024 PNG: a dark squircle on the macOS 824/1024 icon grid with the resting orb centred on it. `make-icns.sh` renders that master, builds every `iconutil` size and refreshes `docs/prisma-icon.png`, the README preview.
 
-The default pose is the **Prisma Original** palette while waiting: the amber and sapphire aura reads as a prism splitting light, and it is the state the orb spends most of its time in. The single orb's Sinergia palette stays a display-mode option. `app/Info.plist` names the file with `CFBundleIconFile`, `app/build.sh` copies it into `Contents/Resources`, and **Ajustes** shows the bundle icon in its header. `tests/test_icon.sh` checks the icns, its ten sizes and the bundle wiring; `check.sh` also compiles the renderer and verifies a 1024×1024 PNG.
+The default pose is the **Prisma Original** palette while waiting: the amber and sapphire aura reads as a prism splitting light, and it is the state the orb spends most of its time in. The single orb's Sinergia palette stays a display-mode option. `app/Info.plist` names the file with `CFBundleIconFile`, `app/build.sh` copies it into `Contents/Resources`, and **Ajustes** shows the bundle icon in its header. `tests/test_icon.sh` checks the icns, its ten sizes, the bundle wiring and the README preview; `check.sh` also compiles the renderer and verifies a 1024×1024 PNG.
 
 ## 7. Speech queue
 

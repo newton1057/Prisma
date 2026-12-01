@@ -79,11 +79,13 @@ The orb is a Pillow port of the macOS `PrismaBeam` and `SiriLiquidGlassOrbView` 
 - **Waiting:** a folded loop of light that drifts around the glass.
 - **Thinking:** the loop tightens and ripples.
 - **Speaking:** the light opens into an arc above a lit lower hemisphere with bright refractions along the bottom. The animation does not measure the microphone; the arc follows a synthetic meter.
-- **Colour:** ten halo palettes from the macOS app. Choose one in **Ajustes → Color del halo**; `Prisma Original (Ámbar y Zafiro)` is the default and matches macOS.
+- **Colour:** ten of the eleven macOS halo palettes. Choose one in **Ajustes → Color del halo**; `Prisma Original (Ámbar y Zafiro)` is the default and matches macOS. The **Sinergia** palette belongs to the macOS representative orb and is not part of the Windows selector.
 
 The overlay is a layered Win32 window with per-pixel transparency, painted from its own thread at up to 30 fps. The glass edge and halo blend with whatever is behind them, clicks pass through, and the window stays out of the taskbar and Alt-Tab. A frame costs about 15 ms, so keep the app on a machine that can spare one core. Transitions use the macOS timing: 1.05 s to the voice pose and 1.4 s back, with the light crossfading between the two shapes so nothing jumps when speech starts or stops.
 
 The orb appears on the primary display. Windows ducking lowers existing audio sessions from other apps on the default device and attempts to restore their levels afterward; if a user changes a level during the notification, Prisma respects that change. Sessions started after the notification begins are not included, and ducking does not move when the output device changes. A forced exit can prevent restoration; use the Windows volume mixer to adjust levels manually if needed.
+
+Prisma 1.0.8 shares the macOS version number and release page. The three display modes, the draggable representative orb and the generated app icon are macOS-only for now; Windows keeps its single orb, tray controls and ten palettes. Bringing them over is tracked in the [roadmap](roadmap.md).
 
 ## Privacy and security
 

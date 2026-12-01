@@ -1,35 +1,16 @@
 # Roadmap and product notes
 
-Last updated: 2026-11-04
+Last updated: 2026-11-30
 
 ## Current state
 
-The macOS app provides a floating Liquid Glass orb, Edge Ava Multilingual with Piper and Apple Paulina fallbacks, spoken summaries and interactive question notifications for OpenCode, Codex, and Claude Code, system audio ducking with voice compensation and restoration, and settings for voice, speed, position, visibility, and background audio. See [Background audio](audio-ducking.md) for the macOS implementation.
+Prisma 1.0.8 is the current macOS and Windows release. The macOS app provides a floating Liquid Glass orb, Edge Ava Multilingual with Piper and Apple Paulina fallbacks, spoken summaries and interactive question notifications for Codex, Claude Code, OpenCode, Muse Code and Antigravity, system audio ducking with voice compensation and restoration, and settings for voice, speed, position, visibility, display, halo colours and background audio. See [Background audio](audio-ducking.md) for the macOS implementation.
 
-Every Codex, Claude Code and OpenCode session has its own orb in a row: it waits between turns, thinks while the agent works, and turns into the voice horizon to speak. The three states are one beam of light that bends between shapes at 60 fps, and the row slides when orbs arrive or leave. Since 1.0.1 the app also connects each agent from **Ajustes → Agentes**, installing its hooks and plugin without the repository, so a DMG install can configure Codex, Claude Code and OpenCode on a clean Mac. See [Orb animation and session orbs](orb-and-sessions.md); the state of that work and the next steps are in the [handoff notes](handoff.md).
+Every agent session has its own orb in a row: it waits between turns, thinks while the agent works, and turns into the voice horizon to speak. The three states are one beam of light that bends between shapes at 60 fps, and the row slides when orbs arrive or leave. Since 1.0.8 the user can keep every orb visible, hide them all while voice keeps working, or show one representative orb that can be dragged anywhere and remembers its position. The representative orb has its own **Sinergia** palette; the original ten themes remain configurable per agent. The app icon is generated from the same orb view and appears in Finder, Spotlight and **Ajustes**. Since 1.0.1 the app also connects each agent from **Ajustes → Agentes**, installing its hooks and plugin without the repository, so a DMG install can configure the agents on a clean Mac. See [Orb animation and session orbs](orb-and-sessions.md); the state of that work and the next steps are in the [handoff notes](handoff.md).
 
-A separate Windows implementation has been added with tray controls, a pulsing orb, voice backends, agent integrations, and per-session ducking. Windows 1.0.1 adds **Ajustes → Agentes** with the same connect/reconnect/disconnect flow as macOS, backed by the portable `windows/agents.py`, and ships as a ZIP that needs no repository after installation. **It still needs end-to-end validation on Windows**; see the [Windows validation checklist](windows.md#validation).
+Windows shares version 1.0.8/build 8 and the same release page. It has tray controls, a pulsing orb, voice backends, the same five agent integrations, per-session ducking and the signed updater, but it does **not** yet have the three display modes, the draggable representative orb or the generated app icon. **It still needs end-to-end validation on Windows**; see the [Windows validation checklist](windows.md#validation).
 
 ## Suggested next steps
-
-### Display selection on macOS — high priority
-
-`OverlayController.position` uses `NSScreen.main` with `NSScreen.screens.first` as a fallback. On a machine with an external monitor, `NSScreen.main` may be the focused screen rather than the one with the notch. In the 2026-10-30 test, the panel appeared on the external display:
-
-- Built-in: `(0, 0, 1710, 1112)`, with notch and `visibleFrame.y = 36`.
-- External: `(-1920, 32, 1920, 1080)`.
-- Panel: `x = -1190`, `y = 752` (top center of the external screen).
-
-| Policy | Advantage | Trade-off |
-|---|---|---|
-| Menu bar display (`NSScreen.screens.first`) | Matches the notch and expected placement | Ignores where the user is working |
-| Pointer display (`NSEvent.mouseLocation`) | Follows the current context | May jump between screens |
-| Focused agent's display | Follows the conversation | `NSScreen.main` has proved ambiguous for nonactivating panels |
-| Explicit animation setting | Full user control | Adds a setting |
-
-Since 2026-11-01 the session orbs share one screen per row (`rowScreen`, chosen from `NSScreen.main` whenever the row is arranged), so the row no longer splits across displays. A screen policy can now be applied in one place, `AppDelegate.arrangeSessions`.
-
-Acceptance: with two displays, the orb always appears on the chosen screen, moves immediately when the setting changes, and defaults to the display with the notch.
 
 ### Per-app ducking on macOS — medium priority
 
@@ -39,6 +20,16 @@ macOS currently lowers global output volume, including notifications and alarms.
 
 Extract `SystemAudioDucker.restoreTarget` into a pure function and cover an in-progress down-ramp, manual volume changes, repeated `duck()` without an intervening `restore()`, zero volume or devices without volume control, and `restoreImmediately()` with and without `pendingRestoreTarget`. Add a reference-tone integration test measuring RMS before and after compensation.
 
+### Long-term performance observation — medium priority
+
+The 24-hour observation completed, but it spans two builds: the app was replaced about 9.1 hours in. The first process's footprint climbed from about 91 MB to 158 MB before the replacement, while the second stayed near 103 MB for most of its 14.9 hours and ended at 123 MB. Repeat the run on one build, with the same level of real session activity, before concluding that memory is flat over a day. See the [performance report](performance-2026-11-17.md#long-running-verification).
+
+### Windows parity — medium priority
+
+- Bring the three display modes, the `⌃⌥V` shortcut and the draggable representative orb to the Windows tray app.
+- Generate a Windows icon from the same orb renderer so both platforms share the logo.
+- Complete the outstanding Windows validation: clean ZIP install, all five agent connections and questions, playback and cancellation for all three engines, tray and orb behaviour at every palette, ducking restoration, and a signed update from one published build to the next.
+
 ### Audio robustness — low priority
 
 - Observe output device changes and transfer ducking.
@@ -47,11 +38,14 @@ Extract `SystemAudioDucker.restoreTarget` into a pure function and cover an in-p
 
 ### Product experience — low priority
 
-- Tell session orbs apart (agent accent, project label or click to focus the terminal).
+- Reduced-motion accessibility mode (slower spin, no sweep, shorter morphs).
 - Orb meter sensitivity for quiet voices.
-- Reduced-motion accessibility mode.
 - A short history of spoken messages.
 - A global shortcut to mute or repeat the last summary.
+
+### Closed: display selection on macOS
+
+Implemented on 2026-11-01 and verified with two displays. `targetDisplay` can target any connected screen, the active display or the pointer display; `⌃⌥M` cycles screens; `rowScreen` keeps each row on one screen. Version 1.0.8's single orb adds per-orb dragging with `singleOrbCenter`. No further work is planned unless a multi-display regression appears.
 
 ## Technical debt and risks
 
@@ -67,6 +61,8 @@ Extract `SystemAudioDucker.restoreTarget` into a pure function and cover an in-p
 - The Codex hook-trust step uses the experimental `codex app-server` protocol (`hooks/list`, `config/batchWrite`); a Codex update can change it. Both apps fall back to a warning asking the user to approve the hooks.
 - Agent connections merge JSON and TOML by targeted edits rather than rewriting whole files; keep the unrelated-hook tests when touching `AgentConnections.swift` or `windows/agents.py`.
 - Windows agent status relies on `PATH`; an agent installed outside the user or system `PATH` is reported as missing until its CLI is available to the tray app.
+- `app/Prisma.icns` is checked in. Rerun `tools/icon-renderer/make-icns.sh` when the resting orb pose or palette changes, and inspect the refreshed `docs/prisma-icon.png`.
+- The 24-hour soak spans two builds and does not prove flat memory on one build; keep the observation repeatable with `tools/performance/record.py`.
 
 ## Resume work on macOS
 
@@ -119,3 +115,9 @@ Check `/health` on the port in `runtime.json`, toggle and adjust **Ajustes → A
 | 2026-11-05 | Muse Code connects through user hooks in `~/.config/muse/settings.json` and user rules in `~/.config/muse/AGENTS.md` | User hooks need no workspace trust, match how Codex is connected, and keep the settings file's required `schema_version`; `Interrupt` must be declared `async` or Muse Code skips it |
 | 2026-11-05 | Antigravity connects through the `prisma` entry in the shared `~/.gemini/config/hooks.json` and global rules in `~/.gemini/config/AGENTS.md` | One customizable directory covers the app, CLI and IDE; the named entry preserves other hooks, and `PreToolUse` must answer `{"decision":"allow"}` or the tool is denied |
 | 2026-11-05 | Antigravity replies are read from the session transcript; Muse Code's Stop already carries the final message | Antigravity's Stop payload has no message field, while its `PLANNER_RESPONSE` transcript entries give the last reply reliably |
+| 2026-11-17 | Static orb layers, 3-second drift and 2.6-second brake; idle orbs stop redrawing | Waiting orbs kept the main thread and RenderBox busy; the light now settles in about 5.6 seconds |
+| 2026-11-30 | Three display modes (`all`, `hidden`, `single`) cycled by `⌃⌥V` | The user wanted to choose between all session orbs, no orbs with voice intact, and one representative orb |
+| 2026-11-30 | The single orb is draggable with a 4 pt click/drag threshold, clamped to the nearest screen and persisted in `singleOrbCenter` | Avoid accidental mode changes when clicking, keep the orb reachable on any monitor, and restore the chosen position |
+| 2026-11-30 | The representative orb uses the Sinergia palette by default, independent from per-agent themes | It should read as one combined signal rather than as a particular agent |
+| 2026-11-30 | Generate the app icon from the real `SiriLiquidGlassOrbView` on the 824/1024 macOS grid | The logo cannot drift from the orb's design, and the same code can regenerate it for a new pose or palette |
+| 2026-11-30 | macOS and Windows share 1.0.8/build 8 although the display modes and icon are macOS-only | The release flow requires one version and build, and Windows still receives the version alignment and updater manifest |

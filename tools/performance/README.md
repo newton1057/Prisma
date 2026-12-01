@@ -78,3 +78,5 @@ The optional heap snapshots count live `dispatch_source_t` objects, not queued
 callbacks; counts must be compared under comparable activity. Heap snapshots
 can pause the target briefly, so they are disabled unless explicitly requested
 with `--heap-every`. A started log is not a completed 24-hour stability check.
+The 2026-11-17 run finished 24 hours; the [performance report](../../docs/performance-2026-11-17.md#long-running-verification)
+records the results and the caveat that the app was replaced mid-run.

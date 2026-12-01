@@ -20,7 +20,7 @@ The clearest measured gains are resting CPU and active RAM. One thinking orb use
 | Logical app bytes | 1,989,394 | 2,096,338 | +106,944 bytes |
 | Executable bytes | 1,931,920 | 2,038,864 | +106,944 bytes |
 
-The app grew by about 107 KB (5.4%). Voice models and the Python runtime are outside the bundle and are excluded. Benchmarks, source snapshots, counters and diagnostic tools are not shipped in the app. These benchmark builds used version 1.0.6/build 6. The production changes are included in 1.0.7/build 7.
+The app grew by about 107 KB (5.4%). Voice models and the Python runtime are outside the bundle and are excluded. Benchmarks, source snapshots, counters and diagnostic tools are not shipped in the app. These benchmark builds used version 1.0.6/build 6. The production changes are included in 1.0.7/build 7 and remain in 1.0.8/build 8.
 
 ## Implemented changes
 
@@ -43,9 +43,25 @@ Workspace sleep/session events use the public [NSWorkspace session notification 
 
 ## Long-running verification
 
-The first follow-up build used for the long-running observation is installed locally (`86084b2f1c92a46fc3063175ef66201c955332539aa21c5bf0014153774f2d6e`). A silent thinking/interrupt/session-end API smoke test passed.
+The first follow-up build used for the long-running observation was installed locally (`86084b2f1c92a46fc3063175ef66201c955332539aa21c5bf0014153774f2d6e`) and passed a silent thinking/interrupt/session-end API smoke test. It ran the first 9.1 hours of the log below; the smaller-window build replaced it for the rest of the window.
 
-The 24-hour stability result is pending. The independent observer started at 2026-11-17T19:22:35.252783+00:00 and is scheduled to finish at 2026-11-18T19:22:35.252783+00:00. At release preparation it had 539 samples over about 9.0 hours from one process. The first two heap snapshots had 416 and 213 live dispatch sources. The observer is independent of the tool session. Its job metadata is in `tmp/performance-2026-11-17/observation-job.json`; measurements are in `soak-24h.jsonl` in that directory. `tools/performance/record.py` records CPU/RAM and bundle size every 60 s, follows PID changes, and optionally samples live dispatch-source objects every six hours. It creates no orbs and sends no voice requests. A started log does not establish stability. Compare dispatch-source counts under similar activity; heap objects are not necessarily pending timers.
+The independent observer finished the scheduled window: 2026-11-17T19:22:35 to 2026-11-18T19:22:35 UTC, 1,441 samples at 60 s (24.000 hours), with no gap longer than 120 s. It records the installed app in real use; it creates no orbs and sends no voice requests. Job metadata is in `tmp/performance-2026-11-17/observation-job.json` and measurements are in `soak-24h.jsonl`.
+
+| Metric (1,441 samples) | Median | p95 | Max |
+|---|---:|---:|---:|
+| Prisma CPU, % of one core | 0.00006% | 0.44% | 0.84% |
+| Physical footprint | 103.2 MB | 161.9 MB | 222.6 MB |
+| Resident memory | 52.4 MB | 96.5 MB | 168.5 MB |
+| Wakeups per second | 0.37 | 143.7 | 179.2 |
+
+The run spans two app processes because the newer build was installed at 04:28 UTC (32,772 s, about 9.1 hours in). This was intentional; it is not a crash or a recorder restart. The two segments differ:
+
+| Segment | Samples | Duration | App bytes | Footprint median | Footprint max | Dispatch sources |
+|---|---:|---:|---:|---:|---:|---:|
+| PID 62821 (first follow-up build) | 546 | 9.1 h | 2,096,338 | 91.1 MB | 222.6 MB | 416 → 213 |
+| PID 89250 (smaller-window/static-layer build) | 895 | 14.9 h | 2,125,074 | 103.2 MB | 187.0 MB | 222 → 221 |
+
+The idle CPU stayed below 1% and the dispatch-source count settled after launch (416 → 213) and then stayed flat (222 → 221), with no timer pile-up. Memory needs a more careful reading: the first process held around 91 MB for seven hours, climbed to about 158 MB around hours 8–9 before the replacement, and the second process stayed near 103 MB through hour 21 and ended at 123 MB. The log does not separate real session activity from a slow leak. Conclusion: the observation shows a day of continuous operation without a CPU runaway or a timer explosion, but it does **not** prove a leak-free 24-hour run of one build. Repeat it on a single build before drawing long-term memory conclusions. `tools/performance/record.py` follows PID changes and optionally samples live dispatch-source objects every six hours; a started log alone does not establish stability.
 
 See [performance tools](../tools/performance/README.md) for reproduction commands and [aggregate measurements](performance-2026-11-17.json) for the per-run medians.
 
@@ -63,7 +79,7 @@ The comparison used two alternating pairs with the same 13 sessions and the bott
 
 Both runs showed a small CPU decrease with six thinking orbs and a small RAM increase. The other observed changes were within the spread across runs. Active timelines evaluated at about 60 Hz in all four runs. Raw samples are in `tmp/performance-panel/repeated/`.
 
-The signed bundle grew from 2,096,338 to 2,096,690 bytes. The candidate is built at `app/Prisma.app`. The preceding installed build continues gathering its uninterrupted 24-hour log; the candidate used separate runtime directories for measurement.
+The signed bundle grew from 2,096,338 to 2,096,690 bytes. The candidate is built at `app/Prisma.app`. At the time of this comparison the preceding installed build was still gathering its 24-hour log; the completed result, including the later install of this candidate, is in [Long-running verification](#long-running-verification). The candidate used separate runtime directories for measurement.
 
 The offline tests checked 300 visible frames at 2× across six placements and included the hover badge, speaking and entry/exit. They use the offline blur stand-in. A contact sheet is in `tmp/performance-panel/visual/sheet.png`.
 
@@ -101,12 +117,16 @@ Each diagnostic used a single isolated run bracketed by two runs with full rende
 
 The animated beam had the largest observed CPU and RAM cost. The shared window prototype gave no saving in this scenario, so the release build keeps one panel per orb. Raw results and the prototype are in `tmp/performance-layers/`.
 
-The static-layer comparison produced 157 identical offline frames. The new rest sheet was reviewed separately. The release build is available at `app/Prisma.app`. The earlier installed build continues its 24-hour recording.
+The static-layer comparison produced 157 identical offline frames. The new rest sheet was reviewed separately. The release build is available at `app/Prisma.app`. The earlier installed build was still recording the 24-hour log at the time; the completed result is [above](#long-running-verification).
 
 ## Lower-cadence experiment
 
-Two alternating pairs tested a lower target cadence only during steady thinking, using 13 sessions with six thinking orbs. Timeline evaluations fell from 47.3 to 36.0 per second. CPU fell from 19.42% to 17.63%, and physical footprint went from 189.2 to 189.8 MB. This experiment trades smoothness for CPU and is outside 1.0.7.
+Two alternating pairs tested a lower target cadence only during steady thinking, using 13 sessions with six thinking orbs. Timeline evaluations fell from 47.3 to 36.0 per second. CPU fell from 19.42% to 17.63%, and physical footprint went from 189.2 to 189.8 MB. This experiment trades smoothness for CPU and is outside 1.0.7 and 1.0.8.
 
 ## Prisma 1.0.7 packages
 
 The same GitHub release carries the macOS and Windows installers at version 1.0.7/build 7. The performance changes and benchmarks cover macOS. See the [release downloads](https://github.com/newton1057/Prisma/releases/tag/v1.0.7) and [package hashes and size](performance-2026-11-17.json).
+
+## Prisma 1.0.8 packages
+
+Prisma 1.0.8/build 8 keeps the renderer and monitoring work above and adds the three display modes, the draggable representative orb and the generated app icon. Display modes change how many panels are visible, not the orb renderer, so no new performance claim is made for them; **Orbes ocultos** removes all panel drawing by design. Both platforms share 1.0.8/build 8. See the [Prisma 1.0.8 release](https://github.com/newton1057/Prisma/releases/tag/v1.0.8).

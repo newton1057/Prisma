@@ -16,7 +16,10 @@ tools/icon-renderer/render-icon.sh /tmp/icon.png prisma idle 1.9
 `render-icon.sh` compiles the app's current `OverlayView.swift` with the
 `HarnessBlur` stand-in (the native blur cannot be drawn offscreen), renders a
 1024×1024 PNG and writes it to the given path. `make-icns.sh` produces every
-size required by `iconutil` and refreshes the README preview.
+size required by `iconutil` and refreshes the README preview. The generated
+`app/Prisma.icns` is committed, copied into the bundle by `app/build.sh`, and
+shown by Finder and the **Ajustes** header; `tests/test_icon.sh` checks that
+wiring.
 
 The default is the **Prisma Original** palette in the waiting pose: the amber
 and sapphire aura reads as a prism splitting light, and the resting orb is how
