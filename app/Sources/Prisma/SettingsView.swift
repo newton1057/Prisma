@@ -356,7 +356,9 @@ private struct AgentConnectionRow: View {
                 Button("Reconectar", action: onConnect)
                 Button("Desconectar", action: onDisconnect)
             } else if case .agentMissing = connection.state {
-                Text("Instala su CLI para conectarlo")
+                Text(connection.kind == .claudeCode
+                     ? "Instala Claude Code o Claude Desktop"
+                     : "Instala su CLI para conectarlo")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             } else {

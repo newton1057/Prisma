@@ -154,6 +154,88 @@ struct AgentPaths {
         }
         return home.appendingPathComponent(".AGENTS.md")
     }
+
+    // MARK: Claude Code executable
+
+    /// Application Support folder of the Claude desktop app, which downloads
+    /// and updates its own Claude Code engine there.
+    var claudeDesktopSupport: URL {
+        home.appendingPathComponent("Library/Application Support/Claude", isDirectory: true)
+    }
+
+    /// Claude Code engine bundled with Claude Desktop, if installed. The
+    /// desktop app runs its Code tab with this binary and never puts `claude`
+    /// on PATH, but it accepts the same `plugin` commands as the standalone
+    /// CLI because both read `~/.claude`. Prefer the patched copy
+    /// (`claude-code-fixed/…`), then the newest versioned one
+    /// (`claude-code/<version>/<hash>/…`).
+    func claudeDesktopExecutable(fileManager fm: FileManager = .default) -> URL? {
+        let binary = "claude.app/Contents/MacOS/claude"
+
+        func executable(in directory: URL) -> URL? {
+            guard let entries = try? fm.contentsOfDirectory(
+                at: directory,
+                includingPropertiesForKeys: nil,
+                options: [.skipsHiddenFiles]
+            ) else { return nil }
+            for entry in entries.sorted(by: { $0.lastPathComponent > $1.lastPathComponent }) {
+                let candidate = entry.appendingPathComponent(binary)
+                if fm.isExecutableFile(atPath: candidate.path) { return candidate }
+            }
+            return nil
+        }
+
+        let fixed = claudeDesktopSupport.appendingPathComponent("claude-code-fixed", isDirectory: true)
+        if let found = executable(in: fixed) { return found }
+
+        let versioned = claudeDesktopSupport.appendingPathComponent("claude-code", isDirectory: true)
+        guard let versions = try? fm.contentsOfDirectory(
+            at: versioned,
+            includingPropertiesForKeys: nil,
+            options: [.skipsHiddenFiles]
+        ) else { return nil }
+        for version in versions.sorted(by: {
+            Self.claudeVersionIsNewer($0.lastPathComponent, $1.lastPathComponent)
+        }) {
+            if let found = executable(in: version) { return found }
+        }
+        return nil
+    }
+
+    /// Standalone Claude Code CLI: resolved by the login shell first, then
+    /// checked directly in the usual install locations for shells that only
+    /// add `~/.local/bin` (or Homebrew) to PATH from `.zshrc`.
+    func claudeStandaloneExecutable(
+        fileManager fm: FileManager = .default,
+        loginPathAvailable: () -> Bool = { Shell.exists("claude") }
+    ) -> String? {
+        if loginPathAvailable() { return "claude" }
+        let candidates = [
+            home.appendingPathComponent(".local/bin/claude").path,
+            home.appendingPathComponent(".claude/local/claude").path,
+            home.appendingPathComponent(".npm-global/bin/claude").path,
+            home.appendingPathComponent(".volta/bin/claude").path,
+            "/opt/homebrew/bin/claude",
+            "/usr/local/bin/claude"
+        ]
+        return candidates.first { fm.isExecutableFile(atPath: $0) }
+    }
+
+    /// Command that manages the Claude Code plugin: the standalone CLI when
+    /// present, otherwise Claude Desktop's bundled engine. Returning nil means
+    /// neither Claude Code nor Claude Desktop is installed.
+    func claudeExecutable(fileManager fm: FileManager = .default) -> String? {
+        claudeStandaloneExecutable(fileManager: fm)
+            ?? claudeDesktopExecutable(fileManager: fm)?.path
+    }
+
+    private static func claudeVersionIsNewer(_ lhs: String, _ rhs: String) -> Bool {
+        let left = lhs.split(separator: ".").map { Int($0) ?? 0 }
+        let right = rhs.split(separator: ".").map { Int($0) ?? 0 }
+        for (a, b) in zip(left, right) where a != b { return a > b }
+        if left.count != right.count { return left.count > right.count }
+        return lhs > rhs
+    }
 }
 
 // MARK: - Shell
@@ -255,6 +337,9 @@ struct AgentInstaller {
     var runCommand: (String, [String]) throws -> CommandResult
     var trustCodexHooks: (URL, URL) -> Bool
     var resourceRoot: () throws -> URL
+    /// Claude Code command for plugin management: standalone CLI or the
+    /// engine bundled with Claude Desktop.
+    var claudeExecutable: () -> String?
 
     init(
         paths: AgentPaths,
@@ -264,12 +349,14 @@ struct AgentInstaller {
         trustCodexHooks: @escaping (URL, URL) -> Bool = { hooksFile, cwd in
             CodexHookTrust.apply(hooksFile: hooksFile, cwd: cwd)
         },
-        resourceRoot: (() throws -> URL)? = nil
+        resourceRoot: (() throws -> URL)? = nil,
+        claudeExecutable: (() -> String?)? = nil
     ) {
         self.paths = paths
         self.runCommand = runCommand
         self.trustCodexHooks = trustCodexHooks
         self.resourceRoot = resourceRoot ?? { try AgentInstaller.resourceRoot() }
+        self.claudeExecutable = claudeExecutable ?? { paths.claudeExecutable() }
     }
 
     // MARK: Sources
@@ -288,6 +375,16 @@ struct AgentInstaller {
     }
 
     // MARK: Status
+
+    /// Whether the agent can be managed on this Mac. Claude Code also counts
+    /// as installed when only Claude Desktop is present, because the desktop
+    /// app bundles the same engine and reads the same `~/.claude` plugin.
+    func isCLIAvailable(_ kind: AgentKind) -> Bool {
+        switch kind {
+        case .claudeCode: return claudeExecutable() != nil
+        case .codex, .openCode, .muse, .antigravity, .freebuff: return Shell.exists(kind.executable)
+        }
+    }
 
     func status(for kind: AgentKind, cliAvailable: Bool) -> AgentConnection {
         guard cliAvailable else {
@@ -492,19 +589,22 @@ struct AgentInstaller {
     }
 
     private func installClaude() throws -> [String] {
+        guard let claude = claudeExecutable() else {
+            throw CommandError.failed("Claude Code", "No encontré Claude Code ni la app de escritorio de Claude.")
+        }
         try appendAgentsBlock(to: paths.claudeAgents, replaceShortFile: false)
 
-        _ = try? runCommand("claude", ["plugin", "marketplace", "remove", "prisma-local"])
-        let addedMarketplace = try runCommand("claude", ["plugin", "marketplace", "add", paths.dist.path])
+        _ = try? runCommand(claude, ["plugin", "marketplace", "remove", "prisma-local"])
+        let addedMarketplace = try runCommand(claude, ["plugin", "marketplace", "add", paths.dist.path])
         guard addedMarketplace.succeeded else {
             throw CommandError.failed("claude plugin marketplace add", addedMarketplace.output)
         }
-        _ = try? runCommand("claude", ["plugin", "uninstall", "prisma@prisma-local"])
-        let installed = try runCommand("claude", ["plugin", "install", "prisma@prisma-local"])
+        _ = try? runCommand(claude, ["plugin", "uninstall", "prisma@prisma-local"])
+        let installed = try runCommand(claude, ["plugin", "install", "prisma@prisma-local"])
         guard installed.succeeded else {
             throw CommandError.failed("claude plugin install", installed.output)
         }
-        _ = try? runCommand("claude", ["plugin", "enable", "prisma@prisma-local"])
+        _ = try? runCommand(claude, ["plugin", "enable", "prisma@prisma-local"])
         return []
     }
 
@@ -559,9 +659,11 @@ struct AgentInstaller {
             removeAgentsBlock(from: paths.codexAgents)
 
         case .claudeCode:
-            _ = try? runCommand("claude", ["plugin", "disable", "prisma@prisma-local"])
-            _ = try? runCommand("claude", ["plugin", "uninstall", "prisma@prisma-local"])
-            _ = try? runCommand("claude", ["plugin", "marketplace", "remove", "prisma-local"])
+            if let claude = claudeExecutable() {
+                _ = try? runCommand(claude, ["plugin", "disable", "prisma@prisma-local"])
+                _ = try? runCommand(claude, ["plugin", "uninstall", "prisma@prisma-local"])
+                _ = try? runCommand(claude, ["plugin", "marketplace", "remove", "prisma-local"])
+            }
             removeAgentsBlock(from: paths.claudeAgents)
 
         case .openCode:
@@ -1131,16 +1233,8 @@ final class AgentConnector: ObservableObject {
     func refresh() {
         queue.async {
             let jq = Shell.exists("jq")
-            let cli: [AgentKind: Bool] = [
-                .codex: Shell.exists("codex"),
-                .claudeCode: Shell.exists("claude"),
-                .openCode: Shell.exists("opencode"),
-                .muse: Shell.exists("muse"),
-                .antigravity: Shell.exists("agy"),
-                .freebuff: Shell.exists("freebuff")
-            ]
             let statuses = AgentKind.allCases.map { kind in
-                self.installer.status(for: kind, cliAvailable: cli[kind] ?? false)
+                self.installer.status(for: kind, cliAvailable: self.installer.isCLIAvailable(kind))
             }
             DispatchQueue.main.async {
                 self.jqAvailable = jq
@@ -1158,7 +1252,7 @@ final class AgentConnector: ObservableObject {
         queue.async {
             do {
                 let warnings = try self.installer.install(kind)
-                let status = self.installer.status(for: kind, cliAvailable: Shell.exists(kind.executable))
+                let status = self.installer.status(for: kind, cliAvailable: self.installer.isCLIAvailable(kind))
                 DispatchQueue.main.async {
                     self.lastWarnings = warnings
                     self.connections = self.connections.map { $0.kind == kind ? status : $0 }
@@ -1186,7 +1280,7 @@ final class AgentConnector: ObservableObject {
 
         queue.async {
             try? self.installer.remove(kind)
-            let status = self.installer.status(for: kind, cliAvailable: Shell.exists(kind.executable))
+            let status = self.installer.status(for: kind, cliAvailable: self.installer.isCLIAvailable(kind))
             DispatchQueue.main.async {
                 self.connections = self.connections.map { $0.kind == kind ? status : $0 }
                 self.working = nil

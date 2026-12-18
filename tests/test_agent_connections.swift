@@ -36,11 +36,13 @@ struct TestAgentConnections {
                 return CommandResult(status: 0, output: "")
             },
             trustCodexHooks: { _, _ in true },
-            resourceRoot: { repo }
+            resourceRoot: { repo },
+            claudeExecutable: { "claude" }
         )
 
         testCodex(installer: installer, paths: paths, recorder: recorder, sourceRoot: repo)
         testClaude(installer: installer, paths: paths, recorder: recorder, repo: repo)
+        testClaudeDesktop(paths: paths, repo: repo)
         testOpenCode(installer: installer, paths: paths)
         testMuse(installer: installer, paths: paths)
         testAntigravity(installer: installer, paths: paths)
@@ -172,6 +174,78 @@ struct TestAgentConnections {
         writeJSON(["enabledPlugins": ["prisma@prisma-local": false]], to: paths.claudeSettings)
         expect(installer.status(for: .claudeCode, cliAvailable: true).state == .incomplete,
                "reports incomplete when the plugin is disabled")
+    }
+
+    // MARK: Claude Desktop
+
+    static func testClaudeDesktop(paths: AgentPaths, repo: URL) {
+        print("Claude Desktop bundled Claude Code")
+        let binary = "claude.app/Contents/MacOS/claude"
+        let support = "Library/Application Support/Claude"
+
+        func addBinary(_ directory: String) -> URL {
+            let url = paths.home.appendingPathComponent(directory).appendingPathComponent(binary)
+            try? fm.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            fm.createFile(atPath: url.path, contents: Data("#!/bin/sh\n".utf8))
+            try? fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: url.path)
+            return url
+        }
+
+        expect(paths.claudeDesktopExecutable() == nil,
+               "finds no desktop engine before Claude Desktop has downloaded one")
+        _ = addBinary("\(support)/claude-code/2.1.99/hash-a")
+        let newest = addBinary("\(support)/claude-code/2.1.100/hash-b")
+        expect(paths.claudeDesktopExecutable()?.standardizedFileURL.path == newest.standardizedFileURL.path,
+               "picks the newest versioned desktop engine numerically")
+        let fixed = addBinary("\(support)/claude-code-fixed/a")
+        expect(paths.claudeDesktopExecutable()?.standardizedFileURL.path == fixed.standardizedFileURL.path,
+               "prefers the patched desktop engine when present")
+
+        let localCLI = paths.home.appendingPathComponent(".local/bin/claude")
+        try? fm.createDirectory(at: localCLI.deletingLastPathComponent(), withIntermediateDirectories: true)
+        fm.createFile(atPath: localCLI.path, contents: Data("#!/bin/sh\n".utf8))
+        try? fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: localCLI.path)
+        expect(paths.claudeStandaloneExecutable(loginPathAvailable: { false }) == localCLI.path,
+               "finds ~/.local/bin/claude outside the login-shell PATH")
+
+        writeJSON(["enabledPlugins": ["prisma@prisma-local": true]], to: paths.claudeSettings)
+        let desktopRecorder = Recorder()
+        let desktopInstaller = AgentInstaller(
+            paths: paths,
+            runCommand: { tool, args in
+                desktopRecorder.calls.append([tool] + args)
+                return CommandResult(status: 0, output: "")
+            },
+            trustCodexHooks: { _, _ in true },
+            resourceRoot: { repo },
+            claudeExecutable: { paths.claudeDesktopExecutable()?.path }
+        )
+        expect(desktopInstaller.isCLIAvailable(.claudeCode),
+               "counts Claude Code as available when only Claude Desktop is installed")
+        expect(
+            desktopInstaller.status(for: .claudeCode, cliAvailable: desktopInstaller.isCLIAvailable(.claudeCode)).state == .connected,
+            "reports Claude Code connected through the plugin Claude Desktop already uses"
+        )
+        _ = try? desktopInstaller.install(.claudeCode)
+        let fixedPath = paths.claudeDesktopExecutable()?.path ?? fixed.path
+        expect(desktopRecorder.calls.contains { $0.prefix(4) == [fixedPath, "plugin", "marketplace", "add"] },
+               "connects Claude Code through Claude Desktop's bundled engine")
+        try? desktopInstaller.remove(.claudeCode)
+        expect(desktopRecorder.calls.contains { $0.prefix(3) == [fixedPath, "plugin", "disable"] },
+               "disconnects Claude Code through the same engine")
+
+        let noneInstaller = AgentInstaller(
+            paths: paths,
+            runCommand: { tool, args in
+                desktopRecorder.calls.append([tool] + args)
+                return CommandResult(status: 0, output: "")
+            },
+            trustCodexHooks: { _, _ in true },
+            resourceRoot: { repo },
+            claudeExecutable: { nil }
+        )
+        expect(!noneInstaller.isCLIAvailable(.claudeCode),
+               "reports Claude Code unavailable when neither its CLI nor Claude Desktop exists")
     }
 
     // MARK: OpenCode

@@ -1,4 +1,4 @@
-Prisma para Windows 1.0.12
+Prisma para Windows 1.0.13
 ==========================
 
 Prisma lee en voz alta las respuestas de Codex, Claude Code, OpenCode, Muse
