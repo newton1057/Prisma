@@ -28,6 +28,8 @@ final class Updater: ObservableObject {
     }
 
     @Published private(set) var state = State.idle
+    /// True while moving the app to Aplicaciones or asking for admin rights.
+    @Published private(set) var recovering = false
 
     let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "?"
     private let build = Int(Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "") ?? 0
@@ -91,6 +93,8 @@ final class Updater: ObservableObject {
             // A slower check must not overwrite the progress of an update already running.
             switch state {
             case .downloading, .installing: return
+            // Nor hide the failure and recovery action of the same version.
+            case .failed(_, let pending) where pending?.build == manifest.build: return
             default: break
             }
             if manifest.build > build {
@@ -113,7 +117,7 @@ final class Updater: ObservableObject {
         }
         guard !AppActivity.updating else { return }
         if let problem = replacementProblem {
-            fail(problem, retry: nil)
+            fail(problem, retry: manifest)
             return
         }
         AppActivity.updating = true
@@ -143,10 +147,133 @@ final class Updater: ObservableObject {
 
     func openManualDownload() { NSWorkspace.shared.open(UpdateChannel.manualDownload) }
 
+    /// How to solve a location that blocks replacing the app, or `.none`.
+    var recovery: UpdateRecovery { UpdateLocation.recovery(bundle: installed) }
+
+    /// Copies the app to an Applications folder where it can update itself,
+    /// opens it asking to resume the update and closes this copy.
+    func moveToApplications() {
+        guard !recovering, case .move(let source, let destination) = recovery else { return }
+        let manifest = failedManifest
+        let otherRunning = NSWorkspace.shared.runningApplications.contains {
+            $0.processIdentifier != ProcessInfo.processInfo.processIdentifier
+                && $0.bundleURL?.standardizedFileURL.path == destination.standardizedFileURL.path
+        }
+        if otherRunning {
+            fail("Hay otra copia de Prisma abierta en Aplicaciones. Ciérrala y vuelve a intentar.", retry: manifest)
+            return
+        }
+        recovering = true
+        Task { [weak self] in
+            do {
+                let target = try await Task.detached {
+                    try UpdateLocation.relocate(source: source, destination: destination)
+                }.value
+                guard let self else { return }
+                self.note("app movida a \(target.path)")
+                try Self.launchAfterExit(target)
+                NSApp.terminate(nil)
+            } catch {
+                guard let self else { return }
+                self.recovering = false
+                self.fail("No se pudo mover a Aplicaciones: \(error.localizedDescription)", retry: manifest)
+            }
+        }
+    }
+
+    /// Repairs ownership and write permissions of an app installed in an
+    /// Applications folder with the system administrator prompt, then retries.
+    func repairPermissions() {
+        guard !recovering, case .repair(let bundle, let directory) = recovery else { return }
+        let manifest = failedManifest
+        let script = UpdateLocation.repairScript(bundle: bundle, directory: directory, user: NSUserName())
+        recovering = true
+        Task { [weak self] in
+            do {
+                try await Task.detached { try Self.runElevated(script) }.value
+                guard let self else { return }
+                self.recovering = false
+                guard FileManager.default.isWritableFile(atPath: directory.path) else {
+                    self.fail("No se pudieron corregir los permisos de la carpeta de Aplicaciones.", retry: manifest)
+                    return
+                }
+                self.note("permisos corregidos en \(directory.path)")
+                if let manifest {
+                    self.install(manifest)
+                } else {
+                    Task { await self.check(manually: true) }
+                }
+            } catch {
+                guard let self else { return }
+                self.recovering = false
+                self.fail("No se pudieron corregir los permisos: \(error.localizedDescription)", retry: manifest)
+            }
+        }
+    }
+
+    private var failedManifest: UpdateManifest? {
+        if case .failed(_, let manifest) = state { return manifest }
+        return nil
+    }
+
     private var replacementProblem: String? {
-        let writable = FileManager.default.isWritableFile(atPath: installed.deletingLastPathComponent().path)
-        guard !writable || installed.path.contains("/AppTranslocation/") else { return nil }
-        return "La app no puede reemplazarse desde esta ubicación. Muévela a Aplicaciones o usa el DMG."
+        switch recovery {
+        case .none:
+            return nil
+        case .move:
+            return "La app no puede reemplazarse desde esta ubicación. Muévela a Aplicaciones para actualizar o usa el DMG."
+        case .repair:
+            return "La app no puede reemplazarse porque tu usuario no puede escribir en su carpeta de Aplicaciones. Corrige los permisos para actualizar."
+        }
+    }
+
+    /// Waits for this process to exit before opening the copy in Aplicaciones,
+    /// so the new instance starts its server after the old one releases it.
+    private nonisolated static func launchAfterExit(_ app: URL) throws {
+        let script = """
+        pid=$1 app=$2 intentos=0
+        while kill -0 "$pid" 2>/dev/null; do
+            intentos=$((intentos + 1))
+            [ "$intentos" -gt 600 ] && exit 1
+            sleep 0.1
+        done
+        exec /usr/bin/open -n "$app" --args --actualizar
+        """
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/bin/sh")
+        process.arguments = [
+            "-c", script, "relanzar", String(ProcessInfo.processInfo.processIdentifier), app.path,
+        ]
+        process.standardOutput = FileHandle.nullDevice
+        process.standardError = FileHandle.nullDevice
+        do {
+            try process.run()
+        } catch {
+            throw Problem("No se pudo preparar la app movida para abrirse.")
+        }
+    }
+
+    private nonisolated static func runElevated(_ script: String) throws {
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
+        process.arguments = ["-e", script]
+        let errorPipe = Pipe()
+        process.standardError = errorPipe
+        process.standardOutput = FileHandle.nullDevice
+        do {
+            try process.run()
+        } catch {
+            throw Problem("No se pudo pedir la autorización de administrador.")
+        }
+        process.waitUntilExit()
+        guard process.terminationStatus == 0 else {
+            let data = errorPipe.fileHandleForReading.readDataToEndOfFile()
+            let message = String(data: data, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            if message.localizedCaseInsensitiveContains("User canceled") || message.contains("-128") {
+                throw Problem("Se canceló la corrección de permisos.")
+            }
+            throw Problem(message.isEmpty ? "osascript no pudo corregir los permisos." : message)
+        }
     }
 
     private func fail(_ text: String, retry manifest: UpdateManifest?) {
@@ -308,14 +435,41 @@ struct UpdateBanner: View {
                 ProgressView().controlSize(.small)
             }
         case .failed(let text, let manifest):
-            row("exclamationmark.triangle", .orange, "No se completó la actualización", text) {
-                if let manifest {
-                    Button("Reintentar") { updater.install(manifest) }.buttonStyle(.bordered).controlSize(.small)
+            switch updater.recovery {
+            case .move:
+                row("arrow.down.to.line", .orange, "No se completó la actualización", text) {
+                    recoveryActions {
+                        Button("Mover a Aplicaciones") { updater.moveToApplications() }
+                            .buttonStyle(.borderedProminent).controlSize(.small)
+                    }
                 }
-                Button("Descargar de GitHub") { updater.openManualDownload() }
-                    .buttonStyle(.bordered).controlSize(.small)
-                Button("Cerrar") { updater.dismiss() }.buttonStyle(.bordered).controlSize(.small)
+            case .repair:
+                row("lock.open", .orange, "No se completó la actualización", text) {
+                    recoveryActions {
+                        Button("Corregir permisos") { updater.repairPermissions() }
+                            .buttonStyle(.borderedProminent).controlSize(.small)
+                    }
+                }
+            case .none:
+                row("exclamationmark.triangle", .orange, "No se completó la actualización", text) {
+                    if let manifest {
+                        Button("Reintentar") { updater.install(manifest) }.buttonStyle(.bordered).controlSize(.small)
+                    }
+                    Button("Descargar de GitHub") { updater.openManualDownload() }
+                        .buttonStyle(.bordered).controlSize(.small)
+                    Button("Cerrar") { updater.dismiss() }.buttonStyle(.bordered).controlSize(.small)
+                }
             }
+        }
+    }
+
+    @ViewBuilder
+    private func recoveryActions<Primary: View>(@ViewBuilder primary: () -> Primary) -> some View {
+        if updater.recovering {
+            ProgressView().controlSize(.small)
+        } else {
+            primary()
+            Button("Cerrar") { updater.dismiss() }.buttonStyle(.bordered).controlSize(.small)
         }
     }
 

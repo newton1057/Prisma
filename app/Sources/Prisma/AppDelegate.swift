@@ -163,7 +163,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         updater = Updater()
         updaterCancellable = updater.$state
             .receive(on: DispatchQueue.main)
-            .sink { [weak self] state in self?.updateUpdaterMenuItem(state) }
+            .sink { [weak self] state in
+                guard let self else { return }
+                self.updateUpdaterMenuItem(state)
+                // A blocked update is only actionable from Ajustes: bring it
+                // forward even when the install started in the menu bar.
+                if case .failed = state, self.updater.recovery != .none {
+                    self.showSettings()
+                }
+            }
 
         appState.piperReady = FileManager.default.fileExists(atPath: settings.piperModelPath)
             && FileManager.default.isExecutableFile(atPath: settings.piperPythonPath)
@@ -1602,6 +1610,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             item.title = "Actualizando Prisma…"
             item.action = nil
             item.isEnabled = false
+        case .failed where updater.recovery != .none:
+            item.title = "Resolver actualización…"
+            item.action = #selector(settingsAction)
+            item.isEnabled = true
         default:
             item.title = "Buscar actualizaciones…"
             item.action = #selector(checkForUpdatesAction)

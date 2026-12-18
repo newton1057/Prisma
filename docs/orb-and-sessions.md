@@ -341,6 +341,10 @@ swiftc -parse-as-library app/Sources/Prisma/CodexSessionsMonitor.swift app/Sourc
 swiftc -parse-as-library app/Sources/Prisma/ClaudeDesktopSessions.swift \
   tests/test_claude_desktop_sessions.swift -o /tmp/prisma-desktop && /tmp/prisma-desktop
 
+# Updater recovery: diagnosis, admin repair script and relocation to Applications
+swiftc -parse-as-library app/Sources/Prisma/UpdateRecovery.swift \
+  tests/test_update_recovery.swift -o /tmp/prisma-recovery && /tmp/prisma-recovery
+
 # codex resume detection; the in-process agent process table matches `ps`
 swiftc app/Sources/Prisma/CodexSessionsMonitor.swift tests/test_codex_sessions_monitor.swift \
   -o /tmp/prisma-codex && /tmp/prisma-codex

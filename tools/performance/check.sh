@@ -40,6 +40,9 @@ swiftc -parse-as-library app/Sources/Prisma/SessionMetadataResolver.swift \
 swiftc -parse-as-library app/Sources/Prisma/ClaudeDesktopSessions.swift \
     tests/test_claude_desktop_sessions.swift -o "$BUILD/desktop-sessions"
 "$BUILD/desktop-sessions"
+swiftc -parse-as-library app/Sources/Prisma/UpdateRecovery.swift \
+    tests/test_update_recovery.swift -o "$BUILD/update-recovery"
+"$BUILD/update-recovery"
 swiftc -parse-as-library app/Sources/Prisma/FreebuffSessions.swift \
     tests/test_freebuff_sessions.swift -o "$BUILD/freebuff"
 "$BUILD/freebuff"
