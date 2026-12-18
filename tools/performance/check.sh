@@ -43,6 +43,9 @@ swiftc -parse-as-library app/Sources/Prisma/ClaudeDesktopSessions.swift \
 swiftc -parse-as-library app/Sources/Prisma/UpdateRecovery.swift \
     tests/test_update_recovery.swift -o "$BUILD/update-recovery"
 "$BUILD/update-recovery"
+swiftc -parse-as-library app/Sources/Prisma/Config.swift \
+    app/Sources/Prisma/VoiceSetup.swift tests/test_voice_setup.swift -o "$BUILD/voice-setup"
+"$BUILD/voice-setup"
 swiftc -parse-as-library app/Sources/Prisma/FreebuffSessions.swift \
     tests/test_freebuff_sessions.swift -o "$BUILD/freebuff"
 "$BUILD/freebuff"

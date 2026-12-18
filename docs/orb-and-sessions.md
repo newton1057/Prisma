@@ -346,6 +346,11 @@ swiftc -parse-as-library app/Sources/Prisma/ClaudeDesktopSessions.swift \
 swiftc -parse-as-library app/Sources/Prisma/UpdateRecovery.swift \
   tests/test_update_recovery.swift -o /tmp/prisma-recovery && /tmp/prisma-recovery
 
+# Voice setup: Python probing, fresh/existing environments, model validation and cleanup
+swiftc -parse-as-library app/Sources/Prisma/Config.swift \
+  app/Sources/Prisma/VoiceSetup.swift tests/test_voice_setup.swift \
+  -o /tmp/prisma-voice-setup && /tmp/prisma-voice-setup
+
 # codex resume detection; the in-process agent process table matches `ps`
 swiftc app/Sources/Prisma/CodexSessionsMonitor.swift tests/test_codex_sessions_monitor.swift \
   -o /tmp/prisma-codex && /tmp/prisma-codex

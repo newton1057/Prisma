@@ -24,7 +24,7 @@ An animated floating orb appears with each notification. Prisma can also lower b
 
 - **Completion and question notifications.** Hear updates and requests for information or confirmation from Codex, Claude Code, Claude Desktop, OpenCode, Muse Code, Antigravity, and Freebuff.
 - **Summaries made for listening.** Agents are instructed to add a short voice block to their responses; Prisma extracts and cleans it before speaking.
-- **A choice of voices.** Use Edge Neural TTS, local Piper, or a system voice. The default is Ava Multilingual; if Edge fails, Prisma tries Piper and then the system voice.
+- **A choice of voices.** Use Edge Neural TTS, local Piper, or a system voice. The default is Ava Multilingual; if Edge fails, Prisma tries Piper and then the system voice. **Ajustes → Voz → Preparar voces** installs the Python environment and Piper model from the app when they are missing.
 - **Configurable orb.** Choose its position, whether it remains visible briefly after speaking, and independent halo color themes (11 palettes) for Codex, Claude Code, Claude Desktop, OpenCode, Muse Code, Antigravity, Freebuff, and the single representative orb.
 - **Interactive session orbs (macOS).** Waiting orbs stay compact and semi-transparent (50% opacity) so you can see behind them, expand individually to 95% opacity when thinking, speaking, or hovered, unfold a liquid-glass info capsule with the agent name and session title on hover, and focus their exact terminal window and tab when clicked.
 - **Three display modes (macOS).** Show one orb per session, hide every orb while keeping voice notifications, or show a single dynamic orb that represents all sessions—with its own **Sinergia** lime-and-turquoise palette, configurable in Ajustes—that you can drag anywhere on screen and click to expand the full row. Cycle them with **⌃⌥V**.
@@ -36,7 +36,7 @@ An animated floating orb appears with each notification. Prisma can also lower b
 ### macOS
 
 - **macOS 15 or later.** Prisma builds as a native Swift app. The published DMG is for Apple Silicon.
-- **Apple developer tools** with Swift, plus Git, Python 3 with `venv`, `curl`, and `jq`. For example, install the command line tools with `xcode-select --install` and `jq` with `brew install jq` if you use Homebrew.
+- **Apple developer tools** with Swift, plus Git, Python 3.9 or later with `venv`, `curl`, and `jq`. For example, install the command line tools with `xcode-select --install` and `jq` with `brew install jq` if you use Homebrew. Python is only needed for the neural voices (Edge and Piper); the system voice works without it.
 - At least one supported agent: Codex, Claude Code, Claude Desktop, OpenCode, Muse Code, Antigravity, or Freebuff.
 - Internet access to install dependencies, download the Piper model, and use Edge Neural TTS. Piper and the Apple voice can work offline once prepared.
 
@@ -56,7 +56,9 @@ Download the latest **Prisma.dmg** from [Releases](https://github.com/newton1057
 xattr -dr com.apple.quarantine /Applications/Prisma.app
 ```
 
-Without extra dependencies Prisma speaks with the system voice. For the neural voices (Edge and Piper), clone the repository and run `setup_voice.sh` once:
+Without extra dependencies Prisma speaks with the system voice. To use the neural voices (Edge and Piper) from the installed app, open **Prisma → Ajustes… → Voz** and press **Preparar voces**. Prisma uses Python 3.9 or later already on the Mac (for example the Python bundled with the Xcode Command Line Tools, Homebrew, or python.org), creates a virtual environment in `~/Library/Application Support/Prisma/venv`, installs `piper-tts` and `edge-tts`, and downloads the Piper voice model (about 60 MB) with progress and error details in **Ajustes**. While a neural engine is selected without that environment, **Voz** warns that Prisma will speak with a local fallback voice; **Revisar voces** checks or repairs an existing installation. The model is not included in the repository.
+
+To prepare the voice and build from source from the command line, clone the repository and run `setup_voice.sh` once, then `install.sh`:
 
 ```bash
 git clone https://github.com/newton1057/Prisma.git ~/Desktop/Prisma
@@ -65,7 +67,7 @@ cd ~/Desktop/Prisma
 ./install.sh
 ```
 
-`setup_voice.sh` creates a Python environment, installs `piper-tts` and `edge-tts`, and downloads the Piper voice model (about 60 MB). The model is not included in the repository.
+`setup_voice.sh` creates a Python environment, installs `piper-tts` and `edge-tts`, and downloads the Piper voice model (about 60 MB). The neural voices are what need Python 3.9 or later; the system voice works without it. The model is not included in the repository.
 
 `install.sh` builds everything from source and copies it to `~/Applications/Prisma.app`, preparing voice and configuration files in `~/Library/Application Support/Prisma/`. It also configures the agents it finds directly; the app can do the same from its settings, as described below.
 
@@ -169,7 +171,7 @@ The current app interface uses Spanish labels. On macOS, open **Prisma → Ajust
 
 | Setting | Options |
 | --- | --- |
-| **Engine and voice** | Edge Neural TTS, local Piper, or the system voice. Edge offers multilingual and regional voices. |
+| **Engine and voice** | Edge Neural TTS, local Piper, or the system voice. Edge offers multilingual and regional voices. **Preparar voces** installs the Python environment, `edge-tts`, `piper-tts` and the local Piper model in Application Support when missing; **Revisar voces** checks or repairs them. |
 | **Reading mode** | Full message, short summary, or notice only. These modes apply to the text received by the app. |
 | **Speed** | 0.8× to 1.2×. |
 | **Background audio** | Enable or disable ducking and adjust its strength. |
@@ -192,7 +194,7 @@ Available Edge voices include `ava`, `andrew`, `emma`, `brian`, `dalia`, `jorge`
 
 ## Privacy and connectivity
 
-Communication between the plugins and app stays on your computer. **Edge Neural TTS uses an online service:** the prepared notification text is sent to that service to generate audio. For local synthesis, select **Piper Local** or the system voice in settings. The installer also downloads packages and a voice model from the internet.
+Communication between the plugins and app stays on your computer. **Edge Neural TTS uses an online service:** the prepared notification text is sent to that service to generate audio. For local synthesis, select **Piper Local** or the system voice in settings. **Preparar voces** (or `setup_voice.sh`) downloads Python packages and a voice model from the internet.
 
 ## Troubleshooting
 
@@ -202,7 +204,7 @@ For Windows, see the [Windows guide](docs/windows.md). The following tips apply 
 
 **The voice test works, but the agent doesn't notify me.** Open **Ajustes → Agentes** and check that the agent says **Conectado**; reconnect it if not, then restart the agent. The hook log is at `~/Library/Application Support/Prisma/hook.log`.
 
-**Edge doesn't speak or I'm offline.** Try Piper or Apple in settings. If Piper cannot be found, run `./setup_voice.sh` followed by `./install.sh` and check again.
+**Edge doesn't speak or I'm offline.** Edge needs Internet access and the prepared voice environment. Open **Ajustes → Voz** and press **Preparar voces** (or **Revisar voces** if it is already installed); if a neural engine is selected without the environment, Prisma warns there and falls back to the system voice. For a source install you can also run `./setup_voice.sh` followed by `./install.sh` and check again. Piper and the Apple voice work offline once prepared.
 
 **The orb appears on another screen.** Open **Ajustes → Animación → Pantalla** and choose a connected display, the active display or the pointer display, or press **⌃⌥M** to send the row to the next monitor. In **Un solo orbe**, drag it to the screen you want; Prisma remembers the position.
 

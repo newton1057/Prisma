@@ -27,8 +27,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var overlay: OverlayController!
     private var speech: SpeechController!
     private var updater: Updater!
+    private var voiceSetup: VoiceSetupController!
     private var updaterMenuItem: NSMenuItem?
     private var updaterCancellable: AnyCancellable?
+    private var voiceReadyCancellable: AnyCancellable?
     private var server: HTTPServer?
     private var thinkingSession: String?
     private var thinkingTimeout: DispatchWorkItem?
@@ -133,6 +135,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             settings.piperModelPath = model
         }
 
+        voiceSetup = VoiceSetupController(
+            configuredPythons: { [weak self] in
+                guard let self else { return [] }
+                return [self.settings.piperPythonPath, self.config.piperPython ?? ""]
+            }
+        )
+        voiceSetup.onReady = { [weak self] python, model in
+            guard let self else { return }
+            self.config.piperPython = python
+            self.config.piperModel = model
+            self.config.save()
+            self.settings.piperPythonPath = python
+            self.settings.piperModelPath = model
+            self.refreshVoiceReady()
+        }
+
         overlay = OverlayController(settings: settings)
         speech = SpeechController(config: config, settings: settings, overlay: overlay)
         speech.onFinish = { [weak self] in
@@ -173,8 +191,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 }
             }
 
-        appState.piperReady = FileManager.default.fileExists(atPath: settings.piperModelPath)
-            && FileManager.default.isExecutableFile(atPath: settings.piperPythonPath)
+        refreshVoiceReady()
+        voiceReadyCancellable = Publishers.Merge(settings.$piperPythonPath, settings.$piperModelPath)
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in self?.refreshVoiceReady() }
 
         Self.shared = self
         setupStatusItem()
@@ -1649,6 +1669,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NSApp.terminate(nil)
     }
 
+    private func refreshVoiceReady() {
+        let python = settings.piperPythonPath.isEmpty
+            ? (config.piperPython ?? "")
+            : settings.piperPythonPath
+        let model = settings.piperModelPath.isEmpty
+            ? (config.piperModel ?? "")
+            : settings.piperModelPath
+        appState.piperReady = !python.isEmpty && !model.isEmpty
+            && FileManager.default.isExecutableFile(atPath: python)
+            && FileManager.default.fileExists(atPath: model)
+    }
+
     private func showSettings() {
         if settingsWindow == nil {
             let window = NSWindow(
@@ -1661,7 +1693,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             window.isReleasedWhenClosed = false
             window.center()
             window.contentView = NSHostingView(
-                rootView: SettingsView(settings: settings, appState: appState, updater: updater)
+                rootView: SettingsView(
+                    settings: settings,
+                    appState: appState,
+                    updater: updater,
+                    voiceSetup: voiceSetup
+                )
             )
             settingsWindow = window
         }

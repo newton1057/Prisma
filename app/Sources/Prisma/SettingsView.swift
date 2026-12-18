@@ -5,6 +5,7 @@ struct SettingsView: View {
     @ObservedObject var settings: SettingsStore
     @ObservedObject var appState: AppState
     @ObservedObject var updater: Updater
+    @ObservedObject var voiceSetup: VoiceSetupController
     @StateObject private var agents = AgentConnector()
 
     private static var shortVersion: String {
@@ -19,6 +20,77 @@ struct SettingsView: View {
     private static var appIcon: NSImage {
         if let icon = Bundle.main.image(forResource: "Prisma") { return icon }
         return NSApp.applicationIconImage ?? NSImage()
+    }
+
+    private var voiceStatusTitle: String {
+        switch voiceSetup.state {
+        case .running(let stage):
+            return stage.title
+        case .failed:
+            return "No se pudo preparar la voz"
+        case .idle:
+            return appState.piperReady ? "Voces neurales listas" : "Voces neurales sin instalar"
+        }
+    }
+
+    private var voiceStatusColor: Color {
+        if case .running = voiceSetup.state { return .orange }
+        if case .failed = voiceSetup.state { return .red }
+        return appState.piperReady ? .green : .orange
+    }
+
+    /// Explains the silent local fallback when a neural engine is selected but
+    /// its environment is missing.
+    private var voiceWarning: String? {
+        guard settings.voice != .apple, !appState.piperReady else { return nil }
+        switch settings.voice {
+        case .edge:
+            return "Edge Neural necesita el entorno de voz. Mientras falte, Prisma hablará con una voz local de respaldo."
+        case .piper:
+            return "Piper necesita el entorno de voz y el modelo local. Mientras falten, Prisma hablará con la voz del sistema."
+        case .apple:
+            return nil
+        }
+    }
+
+    @ViewBuilder
+    private var voiceSetupControls: some View {
+        switch voiceSetup.state {
+        case .running:
+            Text("Puede tardar unos minutos según la conexión. Puedes seguir usando Prisma mientras termina.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        case .failed(let message):
+            VStack(alignment: .leading, spacing: 6) {
+                Text(message)
+                    .font(.caption)
+                    .foregroundStyle(.red)
+                    .textSelection(.enabled)
+                    .fixedSize(horizontal: false, vertical: true)
+                Button("Reintentar preparación") {
+                    voiceSetup.prepare()
+                }
+            }
+        case .idle:
+            if appState.piperReady {
+                Button("Revisar voces") {
+                    voiceSetup.prepare()
+                }
+                .controlSize(.small)
+            } else {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("Edge Neural y Piper usan un entorno de Python y la voz local (unos 60 MB). Se instala en Application Support sin tocar el sistema.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Button("Preparar voces") {
+                        voiceSetup.prepare()
+                    }
+                    .buttonStyle(.borderedProminent)
+                }
+            }
+        }
     }
 
     var body: some View {
@@ -151,14 +223,32 @@ struct SettingsView: View {
                     }
                     Spacer()
                     HStack(spacing: 5) {
-                        Circle()
-                            .fill(appState.piperReady ? Color.green : Color.orange)
-                            .frame(width: 7, height: 7)
-                        Text(appState.piperReady ? "Piper listo" : "Piper no encontrado")
+                        if voiceSetup.state.isRunning {
+                            ProgressView()
+                                .controlSize(.mini)
+                        } else {
+                            Circle()
+                                .fill(voiceStatusColor)
+                                .frame(width: 7, height: 7)
+                        }
+                        Text(voiceStatusTitle)
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }
                 }
+
+                if let warning = voiceWarning {
+                    HStack(alignment: .top, spacing: 8) {
+                        Image(systemName: "exclamationmark.triangle.fill")
+                            .foregroundStyle(.orange)
+                        Text(warning)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+
+                voiceSetupControls
             }
 
             Section("Audio de fondo") {
@@ -277,7 +367,7 @@ struct SettingsView: View {
                     .foregroundStyle(.secondary)
             }
 
-            Section("Rutas de Piper") {
+            Section("Rutas de voz") {
                 TextField("Python del entorno", text: $settings.piperPythonPath)
                     .textFieldStyle(.roundedBorder)
                 TextField("Modelo .onnx", text: $settings.piperModelPath)

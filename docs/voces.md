@@ -38,7 +38,7 @@ The Piper and Edge Neural environment was copied to:
 ~/Library/Application Support/Prisma/voices/es_MX-claude-high.onnx
 ```
 
-The project does not need to keep `.venv` in `~/Desktop/Prisma`. If it needs to be recreated, run `./setup_voice.sh`.
+The project does not need to keep `.venv` in `~/Desktop/Prisma`. If it needs to be recreated, run `./setup_voice.sh` or press **Ajustes → Voz → Preparar voces** in the app.
 
 ## Listen to the samples
 
