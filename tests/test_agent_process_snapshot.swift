@@ -30,6 +30,15 @@ struct TestAgentProcessSnapshot {
         // A prompt argument containing spaces must remain one argv element.
         let prompt = AgentProcess(pid: 109, executable: "claude", arguments: ["-p", "hello --resume \(id)"])
         precondition(ClaudeCodeWindows.windows(in: [prompt]).isEmpty)
+        // The desktop app's own Claude Code binary is its own kind of session.
+        let desktop = AgentProcess(
+            pid: 110, executable: "claude",
+            command: "/Users/me/Library/Application Support/Claude/claude-code-fixed/a/claude.app/Contents/MacOS/claude",
+            arguments: ["--output-format", "stream-json", "--session-id=\(id)"]
+        )
+        let desktopSnapshot = AgentProcessSnapshot([desktop, prompt])
+        precondition(desktopSnapshot.claudeDesktop == [110: id])
+        precondition(desktopSnapshot.claude.isEmpty, "Desktop sessions are not terminal windows")
         print("Native agent snapshot and detector equivalence passed")
     }
 }

@@ -17,12 +17,20 @@ final class SessionMetadataResolver: @unchecked Sendable {
         let size: UInt64
         let title: String?
     }
+    private struct CachedDesktopSession {
+        let modified: Date?
+        let size: UInt64
+        let session: ClaudeDesktopSessions.Session?
+    }
     private let home: URL
     private let clock: () -> TimeInterval
     private let folderLookup: (Int32) -> String?
     private var codexTitles: [String: String] = [:]
     private var codexModified: Date?
     private var nextIndexCheck: TimeInterval = -.infinity
+    private var desktopTitles: [String: String] = [:]
+    private var desktopFiles: [String: CachedDesktopSession] = [:]
+    private var nextDesktopCheck: TimeInterval = -.infinity
     private var projects: [URL] = []
     private var nextProjectsCheck: TimeInterval = -.infinity
     private var titles: [String: CachedTitle] = [:]
@@ -61,6 +69,9 @@ final class SessionMetadataResolver: @unchecked Sendable {
         case "claude-code":
             return claudeTitle(request.id, at: now) ?? folderName
                 ?? (request.id.hasPrefix("claude:") ? "Sesión activa" : String(request.id.prefix(8)))
+        case "claude-desktop":
+            return desktopTitle(request.id, at: now) ?? claudeTitle(request.id, at: now) ?? folderName
+                ?? String(request.id.prefix(8))
         case "opencode": return folderName ?? "Sesión activa"
         default: return folderName ?? ""
         }
@@ -85,6 +96,36 @@ final class SessionMetadataResolver: @unchecked Sendable {
         }
         codexTitles = result
         codexModified = modified
+    }
+
+    /// Title the Claude desktop app shows for one of its Code sessions. Its
+    /// records are large, so each is parsed only when its file changes.
+    private func desktopTitle(_ id: String, at now: TimeInterval) -> String? {
+        guard now >= nextDesktopCheck else { return desktopTitles[id.lowercased()] }
+        nextDesktopCheck = now + 2
+        let fm = FileManager.default
+        var titles: [String: String] = [:]
+        var seen: Set<String> = []
+        for file in ClaudeDesktopSessions.files(root: ClaudeDesktopSessions.root(home: home)) {
+            let path = file.path
+            seen.insert(path)
+            let attributes = try? fm.attributesOfItem(atPath: path)
+            let modified = attributes?[.modificationDate] as? Date
+            let size = (attributes?[.size] as? NSNumber)?.uint64Value ?? 0
+            let session: ClaudeDesktopSessions.Session?
+            if let cached = desktopFiles[path], cached.modified == modified, cached.size == size {
+                session = cached.session
+            } else {
+                session = ClaudeDesktopSessions.session(at: file)
+                desktopFiles[path] = CachedDesktopSession(modified: modified, size: size, session: session)
+            }
+            if let cli = session?.cliSessionId?.lowercased(), let title = session?.title {
+                titles[cli] = title
+            }
+        }
+        desktopFiles = desktopFiles.filter { seen.contains($0.key) }
+        desktopTitles = titles
+        return desktopTitles[id.lowercased()]
     }
 
     private func claudeTitle(_ id: String, at now: TimeInterval) -> String? {

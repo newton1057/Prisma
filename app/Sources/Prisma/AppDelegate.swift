@@ -48,7 +48,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var sessionMonitor: DispatchSourceTimer?
     private var sessionMonitorGeneration = 0
     /// Agents whose sessions get their own persistent orb in the row.
-    private let sessionSources: Set<String> = ["codex", "claude-code", "opencode", "muse", "antigravity", "freebuff"]
+    private let sessionSources: Set<String> = [
+        "codex", "claude-code", "claude-desktop", "opencode", "muse", "antigravity", "freebuff"
+    ]
     /// Freebuff has no hooks: its chat folder is read on a background queue.
     private let freebuffQueue = DispatchQueue(label: "Prisma.Freebuff", qos: .utility)
     /// Finish marker of the last turn already spoken for each Freebuff chat.
@@ -393,6 +395,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 self.reapClosedCodexSessions()
                 if let snapshot {
                     self.updateClaudeWindows(snapshot.claude)
+                    self.updateClaudeDesktopWindows(snapshot.claudeDesktop)
                     self.updateOpenCodeWindows(snapshot.openCode)
                     self.updateMuseWindows(snapshot.muse)
                     self.updateAntigravityWindows(snapshot.antigravity)
@@ -469,6 +472,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let owners = Set(sessionProcesses.values)
         for (pid, resumed) in windows.sorted(by: { $0.key < $1.key }) where !owners.contains(pid) {
             _ = ensureSession(resumed ?? "claude:\(pid)", source: "claude-code", pid: Int(pid))
+        }
+    }
+
+    /// Every Code session open in the Claude desktop app waits with its own
+    /// orb; its hooks report the same process and the same session id. The
+    /// app's probes carry no session and never reach this list.
+    private func updateClaudeDesktopWindows(_ windows: [Int32: String]) {
+        let owners = Set(sessionProcesses.values)
+        for (pid, id) in windows.sorted(by: { $0.key < $1.key }) where !owners.contains(pid) {
+            _ = ensureSession(id, source: "claude-desktop", pid: Int(pid))
         }
     }
 
@@ -652,18 +665,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func ensureSession(_ id: String, source: String? = nil, pid: Int? = nil) -> OverlayController {
         closingSessions.remove(id)
         pendingEnds.removeValue(forKey: id)?.cancel()
-        let resolvedSource = source ?? (openCodeOrbs.contains(id) || id.hasPrefix("opencode:")
+        var resolvedSource = source ?? (openCodeOrbs.contains(id) || id.hasPrefix("opencode:")
             ? "opencode"
             : (id.hasPrefix("freebuff:") ? "freebuff"
                : (id.hasPrefix("claude:") ? "claude-code"
                   : (id.hasPrefix("muse:") ? "muse"
                      : (id.hasPrefix("agy:") ? "antigravity" : "codex")))))
+        // A Claude Code process of the desktop app is a session of the app,
+        // whichever hook version reported it.
+        if resolvedSource == "claude-code", let pid, pid > 1,
+           ClaudeDesktopWindows.isDesktop(pid: Int32(clamping: pid)) {
+            resolvedSource = "claude-desktop"
+        }
         if resolvedSource == "codex", let pid, pid > 1 {
             codexProcesses[id] = Int32(clamping: pid)
         }
         let owner = ownerProcess(pid, source: resolvedSource)
         if let existing = sessionOverlays[id] {
-            if let source, !source.isEmpty { existing.agentSource = source }
+            if let source, !source.isEmpty { existing.agentSource = resolvedSource }
             if let owner { sessionProcesses[id] = owner }
             if orbActivity[id] == nil { orbActivity[id] = Date() }
             updateOrbMetadata(id, target: existing)
@@ -730,11 +749,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         return target
     }
 
-    /// Claude Code, OpenCode, Muse Code, Antigravity and Freebuff report their
-    /// window's process; Codex keeps its own session lifecycle.
+    /// Claude Code, Claude Desktop, OpenCode, Muse Code, Antigravity and
+    /// Freebuff report their window's process; Codex keeps its own session
+    /// lifecycle.
     private func ownerProcess(_ pid: Int?, source: String?) -> Int32? {
         guard let pid, pid > 1,
-              source == "claude-code" || source == "opencode"
+              source == "claude-code" || source == "claude-desktop" || source == "opencode"
                 || source == "muse" || source == "antigravity"
                 || source == "freebuff" else { return nil }
         return Int32(clamping: pid)
@@ -1134,6 +1154,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         switch source {
         case "codex": agentName = "Codex"
         case "claude-code": agentName = "Claude Code"
+        case "claude-desktop": agentName = "Claude Desktop"
         case "opencode": agentName = "OpenCode"
         case "muse": agentName = "Muse Code"
         case "antigravity": agentName = "Antigravity"
@@ -1207,6 +1228,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         guard now - lastClickTime > 0.15 else { return }
         lastClickTime = now
 
+        if sessionOverlays[id]?.agentSource == "claude-desktop" {
+            focusClaudeDesktop(id)
+            return
+        }
+
         guard let pid = sessionProcesses[id] ?? codexProcesses[id] else {
             NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.Terminal").first?
                 .activate(options: [.activateAllWindows])
@@ -1271,6 +1297,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             task.standardOutput = FileHandle.nullDevice
             task.standardError = FileHandle.nullDevice
             try? task.run()
+        }
+    }
+
+    /// Brings the Claude desktop app forward and reopens the session the orb
+    /// belongs to. The app names its sessions `local_…` and its deep link
+    /// continues one by that id; without a record, the app is only activated.
+    private func focusClaudeDesktop(_ id: String) {
+        NSRunningApplication.runningApplications(withBundleIdentifier: "com.anthropic.claudefordesktop").first?
+            .activate(options: [.activateAllWindows])
+        DispatchQueue.global(qos: .userInitiated).async {
+            let root = ClaudeDesktopSessions.root(home: FileManager.default.homeDirectoryForCurrentUser)
+            guard let local = ClaudeDesktopSessions.session(forCLI: id, root: root)?.id else { return }
+            var components = URLComponents()
+            components.scheme = "claude"
+            components.host = "code"
+            components.path = "/continue"
+            components.queryItems = [URLQueryItem(name: "session", value: local)]
+            if let url = components.url { NSWorkspace.shared.open(url) }
         }
     }
 

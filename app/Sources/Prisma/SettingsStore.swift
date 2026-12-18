@@ -287,6 +287,11 @@ final class SettingsStore: ObservableObject {
         didSet { defaults.set(claudeTheme.rawValue, forKey: Keys.claudeTheme) }
     }
 
+    /// Palette of the Code sessions of the Claude desktop app.
+    @Published var claudeDesktopTheme: HaloTheme {
+        didSet { defaults.set(claudeDesktopTheme.rawValue, forKey: Keys.claudeDesktopTheme) }
+    }
+
     @Published var openCodeTheme: HaloTheme {
         didSet { defaults.set(openCodeTheme.rawValue, forKey: Keys.openCodeTheme) }
     }
@@ -325,6 +330,7 @@ final class SettingsStore: ObservableObject {
         switch source {
         case "codex": return codexTheme
         case "claude-code": return claudeTheme
+        case "claude-desktop": return claudeDesktopTheme
         case "opencode": return openCodeTheme
         case "muse": return museTheme
         case "antigravity": return antigravityTheme
@@ -383,6 +389,7 @@ final class SettingsStore: ObservableObject {
         static let haloTheme = "haloTheme"
         static let codexTheme = "codexTheme"
         static let claudeTheme = "claudeTheme"
+        static let claudeDesktopTheme = "claudeDesktopTheme"
         static let openCodeTheme = "openCodeTheme"
         static let museTheme = "museTheme"
         static let antigravityTheme = "antigravityTheme"
@@ -420,6 +427,7 @@ final class SettingsStore: ObservableObject {
         haloTheme = fallbackTheme
         codexTheme = HaloTheme(rawValue: defaults.string(forKey: Keys.codexTheme) ?? "") ?? fallbackTheme
         claudeTheme = HaloTheme(rawValue: defaults.string(forKey: Keys.claudeTheme) ?? "") ?? .solar
+        claudeDesktopTheme = HaloTheme(rawValue: defaults.string(forKey: Keys.claudeDesktopTheme) ?? "") ?? .amatista
         openCodeTheme = HaloTheme(rawValue: defaults.string(forKey: Keys.openCodeTheme) ?? "") ?? .aurora
         museTheme = HaloTheme(rawValue: defaults.string(forKey: Keys.museTheme) ?? "") ?? .nebula
         antigravityTheme = HaloTheme(rawValue: defaults.string(forKey: Keys.antigravityTheme) ?? "") ?? .esmeralda

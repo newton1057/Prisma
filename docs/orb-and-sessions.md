@@ -1,13 +1,13 @@
 # Orb animation and session orbs on macOS
 
 Date: 2026-11-30
-Status: implemented and verified on macOS 27.2 (Apple Silicon) with Codex, Claude Code and OpenCode 2.2.5; Muse Code 1.4 and Antigravity CLI 1.3 integration added (hook mechanics verified, model replies pending billing); Freebuff integration added from its own chat log, since it has no hooks. Display modes, the draggable single orb and the generated app icon ship in 1.0.8. See the [handoff notes](handoff.md).
+Status: implemented and verified on macOS 27.2 (Apple Silicon) with Codex, Claude Code and OpenCode 2.2.5; Muse Code 1.4 and Antigravity CLI 1.3 integration added (hook mechanics verified, model replies pending billing); Freebuff integration added from its own chat log, since it has no hooks. Display modes, the draggable single orb and the generated app icon ship in 1.0.8. The Code sessions of the Claude desktop app were added on 2026-12-18 (section 6.5). See the [handoff notes](handoff.md).
 
 This document describes how the macOS orb is drawn and animated, how the row of session orbs is laid out, and how each agent's sessions reach their orb. User-facing behavior is in the [README](../README.md#settings).
 
 ## 1. What the user sees
 
-- **One orb per agent session.** Every Codex, Claude Code, OpenCode, Muse Code, Antigravity and Freebuff session has its own orb. The orbs sit side by side at the top of one screen and wrap into more rows if needed.
+- **One orb per agent session.** Every Codex, Claude Code, Claude Desktop, OpenCode, Muse Code, Antigravity and Freebuff session has its own orb. The orbs sit side by side at the top of one screen and wrap into more rows if needed.
 - **Three states of the same light:**
   - *Waiting*: broad, slowly turning folds of warm, white and blue light.
   - *Thinking*: the light closes into a thin, softly spinning ring of iridescent bands.
@@ -30,6 +30,8 @@ This document describes how the macOS orb is drawn and animated, how the row of 
 | `app/Sources/Prisma/HTTPServer.swift` | Local API used by the hooks. |
 | `app/Sources/Prisma/CodexSessionsMonitor.swift` | In-process table of agent processes (`KERN_PROCARGS2`, native argv; text adapter for `ps` QA); detects `codex resume <id>` clients. |
 | `app/Sources/Prisma/ClaudeCodeWindows.swift` | Detects open Claude Code windows (and a session named with `--resume`). |
+| `app/Sources/Prisma/ClaudeDesktopWindows.swift` | Detects the Code sessions of the Claude desktop app (its own Claude Code binary and the session id it names). |
+| `app/Sources/Prisma/ClaudeDesktopSessions.swift` | Reads the desktop app's session records (its `local_…` id, the Claude Code session id and the title it shows). |
 | `app/Sources/Prisma/OpenCodeWindows.swift` | Detects open OpenCode windows and their folders. |
 | `app/Sources/Prisma/MuseWindows.swift` | Detects open Muse Code windows (and a session named with a UUID). |
 | `app/Sources/Prisma/AntigravityWindows.swift` | Detects open Antigravity CLI windows (and a `--conversation` UUID). |
@@ -152,15 +154,15 @@ change. The bounds cover the expanded orb, badge, glow, entrance and exit.
 
 ### 6.1 Lifecycle by agent
 
-| | Codex | Claude Code | OpenCode | Muse Code | Antigravity | Freebuff |
-|---|---|---|---|---|---|---|
-| Orb appears | `SessionStart` hook, first prompt, or a detected `codex resume <id>` client | Detected window (placeholder `claude:<pid>` or the `--resume` id), `SessionStart` hook, or first prompt | Detected window (placeholder `opencode:<pid>`), `session.created`, or first prompt | Detected window (placeholder `muse:<pid>` or a `resume` UUID), `SessionStart` hook, or first prompt | Detected window (placeholder `agy:<pid>` or a `--conversation` UUID), `SessionStart` hook, or first prompt | Live chat folder under `~/.config/manicode/projects` (one per CLI window, even before the first message) |
-| Identity | session id | session id; owner = window process | session id; owner = window process found by folder | session id (`session_id`); owner = window process | conversation id, reported as `session_id`; owner = window process | `freebuff:<pid>`; owner = the CLI process read from `log.jsonl` |
-| Thinking | `UserPromptSubmit` | `UserPromptSubmit` | prompt hook | `UserPromptSubmit` | `PreInvocation` (fires before every model call) | `[send-message]`, `[message-queue] Processing next message`, or `Start agent …` (excluding send/SDK failures) newer than the last finish in `log.jsonl` |
-| Speaking | `Stop`, questions, permissions → `/speak` | same | `session.execution.succeeded`, questions → `/speak` | `Stop` (`last_assistant_message`), questions, permissions → `/speak` | `Stop` (last `PLANNER_RESPONSE` in the transcript), `ask_question` / `ask_permission` → `/speak` | `Main prompt finished` → waits for `chat-messages.json` (`isComplete != false`), reads final text run (`blocks` or `content`): `<ForPrisma>` block or lead prose sentences |
-| Back to waiting | after speech; `Interrupt` hook | after speech; `StopFailure`; Escape noticed in the transcript | after speech; `session.execution.failed` or `interrupted` | after speech; `Interrupt` and `StopFailure` hooks | after speech; a failed `Stop` sends `interrupt` | `[response interrupted]`, send/SDK failures, or `[response interrupted]` in the transcript (silent); idle `Freebuff session over` never creates a finish |
-| New conversation in the same window | new session | the orb moves to the new id (`/clear`, `/resume`) | the orb moves to the new session if it is idle | the orb moves to the new session | the orb moves to the new conversation | the same orb: the newest chat of that pid drives it |
-| Orb leaves | `SessionEnd` hook or the `codex resume` client closes | the window process exits (`SessionEnd` waits 1.5 s in case the window continues) | the window process exits | the window process exits (`SessionEnd` waits 1.5 s) | the window process exits | the CLI process exits |
+| | Codex | Claude Code | Claude Desktop | OpenCode | Muse Code | Antigravity | Freebuff |
+|---|---|---|---|---|---|---|---|
+| Orb appears | `SessionStart` hook, first prompt, or a detected `codex resume <id>` client | Detected window (placeholder `claude:<pid>` or the `--resume` id), `SessionStart` hook, or first prompt | Detected session process (`--session-id` / `--resume`), `SessionStart` hook, or first prompt | Detected window (placeholder `opencode:<pid>`), `session.created`, or first prompt | Detected window (placeholder `muse:<pid>` or a `resume` UUID), `SessionStart` hook, or first prompt | Detected window (placeholder `agy:<pid>` or a `--conversation` UUID), `SessionStart` hook, or first prompt | Live chat folder under `~/.config/manicode/projects` (one per CLI window, even before the first message) |
+| Identity | session id | session id; owner = window process | session id; owner = the app's Claude Code process | session id; owner = window process found by folder | session id (`session_id`); owner = window process | conversation id, reported as `session_id`; owner = window process | `freebuff:<pid>`; owner = the CLI process read from `log.jsonl` |
+| Thinking | `UserPromptSubmit` | `UserPromptSubmit` | `UserPromptSubmit` | prompt hook | `UserPromptSubmit` | `PreInvocation` (fires before every model call) | `[send-message]`, `[message-queue] Processing next message`, or `Start agent …` (excluding send/SDK failures) newer than the last finish in `log.jsonl` |
+| Speaking | `Stop`, questions, permissions → `/speak` | same | same | `session.execution.succeeded`, questions → `/speak` | `Stop` (`last_assistant_message`), questions, permissions → `/speak` | `Stop` (last `PLANNER_RESPONSE` in the transcript), `ask_question` / `ask_permission` → `/speak` | `Main prompt finished` → waits for `chat-messages.json` (`isComplete != false`), reads final text run (`blocks` or `content`): `<ForPrisma>` block or lead prose sentences |
+| Back to waiting | after speech; `Interrupt` hook | after speech; `StopFailure`; Escape noticed in the transcript | after speech; `StopFailure`; Escape noticed in the transcript | after speech; `session.execution.failed` or `interrupted` | after speech; `Interrupt` and `StopFailure` hooks | after speech; a failed `Stop` sends `interrupt` | `[response interrupted]`, send/SDK failures, or `[response interrupted]` in the transcript (silent); idle `Freebuff session over` never creates a finish |
+| New conversation in the same window | new session | the orb moves to the new id (`/clear`, `/resume`) | new session | the orb moves to the new session if it is idle | the orb moves to the new session | the orb moves to the new conversation | the same orb: the newest chat of that pid drives it |
+| Orb leaves | `SessionEnd` hook or the `codex resume` client closes | the window process exits (`SessionEnd` waits 1.5 s in case the window continues) | the session's process exits (session closed or app quit) | the window process exits | the window process exits (`SessionEnd` waits 1.5 s) | the window process exits | the CLI process exits |
 
 An orb never closes while its speech is playing or queued; it closes when that speech ends.
 
@@ -178,27 +180,38 @@ All requests except `/health` need the `X-Prisma-Token` header (the token is in 
 | `POST /session/end` | `session_id` | Ends the session's orb. |
 | `POST /stop` | — | Stops speech and every thinking state. |
 
-`source` is `codex`, `claude-code`, `opencode`, `muse`, `antigravity` or `freebuff`; other sources use the overlay orb. `pid` is only honoured for Claude Code, OpenCode, Muse Code, Antigravity and Freebuff.
+`source` is `codex`, `claude-code`, `claude-desktop`, `opencode`, `muse`, `antigravity` or `freebuff`; other sources use the overlay orb. `pid` is only honoured for Claude Code, Claude Desktop, OpenCode, Muse Code, Antigravity and Freebuff.
 
 ### 6.3 Hooks
 
-`on_turn.sh [codex|claude-code|opencode|muse|antigravity] [evento]` maps `SessionStart`, `SessionEnd`, `UserPromptSubmit`, `Interrupt` and `StopFailure` to the endpoints above; Antigravity passes its event name as a second argument (`PreInvocation` behaves like `UserPromptSubmit`) because its payload has no `hook_event_name` or `source`.
+`on_turn.sh [codex|claude-code|claude-desktop|opencode|muse|antigravity] [evento]` maps `SessionStart`, `SessionEnd`, `UserPromptSubmit`, `Interrupt` and `StopFailure` to the endpoints above; Antigravity passes its event name as a second argument (`PreInvocation` behaves like `UserPromptSubmit`) because its payload has no `hook_event_name` or `source`.
 
 - A Codex transcript (`"type":"session_meta"`) means Codex even if the argument says otherwise. Without an argument, any other transcript means Claude Code (hooks installed before this change pass no argument). A command-line source (Muse Code, Antigravity) is never overridden.
-- For Claude Code, Muse Code and Antigravity it walks up from its parent past shells (`sh`, `bash`, `zsh`, …) to the agent process and sends it as `pid`; Claude Code also sends `transcript_path` on `UserPromptSubmit`.
+- A Claude Code hook running inside the Claude desktop app reports `claude-desktop` instead: the app marks its environment (`CLAUDE_CODE_DESKTOP_APP_VERSION`, `CLAUDE_CODE_ENTRYPOINT=claude-desktop`) and, failing that, the agent binary's path under the app's application support folder identifies it.
+- For Claude Code, Claude Desktop, Muse Code and Antigravity it walks up from its parent past shells (`sh`, `bash`, `zsh`, …) to the agent process and sends it as `pid`; Claude Code and Claude Desktop also send `transcript_path` on `UserPromptSubmit`.
 - For OpenCode it forwards the session `directory`; for Muse Code the `cwd`; for Antigravity the first `workspacePaths` entry.
 - Antigravity key names are camelCase (`conversationId`, `transcriptPath`, `workspacePaths`); `on_turn.sh` and `on_stop.sh` read both spellings.
 - It only launches Prisma for a start or a turn, never for an interruption or an end.
 
-`on_stop.sh [source] [evento]` adds the same `pid` for Claude Code, Muse Code and Antigravity replies. Its output must be valid JSON: Antigravity denies a tool when its `PreToolUse` hook answers `{}`, so that path answers `{"decision":"allow"}`, which keeps the tool's normal permission policy. Codex hooks live in `~/.codex/hooks.json` (written by **Ajustes → Agentes** or by `install.sh`); Claude Code hooks come from the plugin (`plugin/hooks/hooks.json`, cached under `~/.claude/plugins/cache/prisma-local/prisma/<version>`); Muse Code hooks live in `$XDG_CONFIG_HOME/muse/settings.json` (or `~/.config/muse/settings.json`), which requires `"schema_version": 1` and marks cancellation hooks `"async": true`; Antigravity hooks are the `prisma` entry in `~/.gemini/config/hooks.json`.
+`on_stop.sh [source] [evento]` adds the same `pid` for Claude Code, Claude Desktop, Muse Code and Antigravity replies. Its output must be valid JSON: Antigravity denies a tool when its `PreToolUse` hook answers `{}`, so that path answers `{"decision":"allow"}`, which keeps the tool's normal permission policy. Codex hooks live in `~/.codex/hooks.json` (written by **Ajustes → Agentes** or by `install.sh`); Claude Code hooks come from the plugin (`plugin/hooks/hooks.json`, cached under `~/.claude/plugins/cache/prisma-local/prisma/<version>`); Muse Code hooks live in `$XDG_CONFIG_HOME/muse/settings.json` (or `~/.config/muse/settings.json`), which requires `"schema_version": 1` and marks cancellation hooks `"async": true`; Antigravity hooks are the `prisma` entry in `~/.gemini/config/hooks.json`.
 
 ### 6.4 Claude Code
 
-- `ClaudeCodeWindows` finds `claude` processes, excluding `-p`/`--print` runs and non-chat subcommands (`mcp`, `config`, `doctor`, …). Each window without an orb gets `claude:<pid>`, or the session id given with `--resume`/`--session-id`.
+- `ClaudeCodeWindows` finds `claude` processes, excluding `-p`/`--print` runs, non-chat subcommands (`mcp`, `config`, `doctor`, …) and the desktop app's own binary. Each window without an orb gets `claude:<pid>`, or the session id given with `--resume`/`--session-id`.
 - Any event that carries the same `pid` and an unknown session id takes over that window's idle orb (`handOver`), which keeps the orb's place in the row. A session end with the window still alive is deferred 1.5 s for the same reason.
 - Claude Code has no interrupt hook; it writes `{"type":"text","text":"[Request interrupted by user]"}` to the transcript. While an orb is thinking, Prisma reads only the bytes added since the turn began (at most the last 64 KB per check, every 2 s) and looks for that unescaped text. Quoted in a reply or tool call, the text appears escaped and does not count.
 
-### 6.5 OpenCode
+### 6.5 Claude Desktop (Code tab)
+
+The Claude desktop app (`Claude.app`) runs its own Claude Code binary for its **Code** tab, one process per open session, with `--setting-sources=user,project,local`: the Prisma plugin and the voice instructions in `~/.claude/CLAUDE.md` apply exactly as in a terminal, so no separate install exists. Verified live on 2026-12-18 with desktop app 19.9903.1: the session transcript holds `hook_success` records for Prisma's `SessionStart` and `Stop` hooks, the reply carries its `<ForPrisma>` block, and `hook.log` records the spoken notice.
+
+- `ClaudeDesktopWindows` recognises the app's binary by its path (`…/Library/Application Support/Claude/claude-code…`, both the versioned and the `claude-code-fixed` folder) and keeps only processes that name their session (`--session-id=<uuid>` for a new one, `--resume=<uuid>` for a reopened one). The app's probes and warm-up runs carry no session, so they never get an orb. Each session without an orb gets one under its own session id, so its hooks address the same orb.
+- The hooks report `source: claude-desktop`; the app also treats a `claude-code` event whose `pid` is one of those processes as a desktop session, which covers hooks installed before this distinction existed.
+- `ClaudeDesktopSessions` reads the app's own records, `~/Library/Application Support/Claude/claude-code-sessions/<account>/<org>/local_<id>.json`, which tie the app's `local_…` id to the Claude Code session id and hold the title it shows. The hover chip uses that title (falling back to the transcript), and clicking the orb activates the app and opens `claude://code/continue?session=<local id>`, which reopens that session.
+- The orb is labelled **Claude Desktop**, uses its own halo palette (**Ajustes → Colores del halo → Claude Desktop**, Amatista by default) and leaves when the session's process ends: the session is closed or the app quits.
+- Not covered: **Cowork** runs Claude Code inside its own virtual machine, whose `127.0.0.1` is not the Mac's, so its hooks cannot reach Prisma; the plain **chat** has no hooks at all (an MCP server is its only extension point, and the model would have to call it).
+
+### 6.6 OpenCode
 
 OpenCode 2.x runs plugins inside one shared background service (`opencode serve --service`, started by launchd). The plugin runs once per project folder, and that instance is evicted after about an hour without use. Its `process.pid` is the service, not a window, and the service exposes no client connect or disconnect events. So:
 
@@ -207,7 +220,7 @@ OpenCode 2.x runs plugins inside one shared background service (`opencode serve 
 - A session with no matching window gets an orb with no owner; a window detected later in that folder adopts it. An orphan that stays idle for 20 s leaves (for example, a reply that finishes after its window closed, or a client Prisma cannot see). An orphan with no window process also leaves after 15 minutes of silence whatever its state: a one-shot `opencode run` exits with SIGTERM about 15 ms after its turn, so its end event can reach the plugin before the process dies, and the orb would otherwise stay stuck thinking forever (seen 2026-11-04 with three model-test runs, two of them failed by an exhausted quota).
 - The plugin sends `SessionStart` on `session.created` (skipping subagents, which have a `parentID`), and `UserPromptSubmit` from its prompt hook, both with the session folder. Speech goes through `on_stop.sh` with `cwd`. Completion and failure events (`session.execution.*`, `session.error`, `session.idle`) clear thinking in interactive sessions; one-shot runs may still die before delivering them, which the 15-minute reap covers.
 
-### 6.6 Muse Code
+### 6.7 Muse Code
 
 - `MuseWindows` finds `muse` / `muse-bin-<version>` processes, excluding one-shot or non-chat subcommands (`exec`, `serve`, `export`, …). The launcher execs into the versioned binary, so either name counts. Each window without an orb gets `muse:<pid>`, or the session id when `muse resume` names a UUID.
 - User hooks are merged into the `hooks` block of `$XDG_CONFIG_HOME/muse/settings.json` (or `~/.config/muse/settings.json`) with the eight events listed above; the file keeps the `"schema_version": 1` that Muse Code requires, a first-change `.prisma-backup` is kept, and disconnecting removes only Prisma's entries (and the file when nothing else was in it). User hooks need no workspace trust step, unlike project hooks.
@@ -215,7 +228,7 @@ OpenCode 2.x runs plugins inside one shared background service (`opencode serve 
 - `Stop` carries `last_assistant_message`, so the reply text needs no transcript parsing; `request_user_input` questions and `PermissionRequest` prompts are read from `tool_input` like Codex's.
 - The `<ForPrisma>` instructions are appended to Muse Code's user rules file, `$XDG_CONFIG_HOME/muse/AGENTS.md`.
 
-### 6.7 Antigravity
+### 6.8 Antigravity
 
 - `AntigravityWindows` finds `agy` processes, excluding `-p`/`--print` runs and non-chat subcommands (`update`, `plugin`, `mcp`, …). Each window without an orb gets `agy:<pid>`, or the conversation id when `--conversation` names a UUID.
 - The `prisma` entry of `~/.gemini/config/hooks.json` (the global customization directory shared by the App, CLI and IDE) declares `SessionStart`, `PreInvocation`, `Stop` and a `PreToolUse` gate limited by matcher to `ask_question|ask_permission`. Other named hooks are preserved; a first-change `.prisma-backup` is kept.
@@ -224,7 +237,7 @@ OpenCode 2.x runs plugins inside one shared background service (`opencode serve 
 - `PreToolUse` questions are read from `toolCall.args`; the hook answers `{"decision":"allow"}` so that Antigravity's own policy (or the user) still decides, and any other answer would deny the tool.
 - The `<ForPrisma>` instructions are appended to `~/.gemini/config/AGENTS.md`, a global rules file loaded by every Antigravity surface.
 
-### 6.8 Freebuff
+### 6.9 Freebuff
 
 Freebuff (the free build of Codebuff) has no user-installable lifecycle hooks, so Prisma reads what the CLI already writes: `<config>/projects/<project>/chats/<id>/` with `log.jsonl` and `chat-messages.json`, where `<config>` is `FREEBUFF_CONFIG_DIR` when absolute or `~/.config/manicode`.
 
@@ -238,13 +251,13 @@ Freebuff (the free build of Codebuff) has no user-installable lifecycle hooks, s
 
 Limitations: no question or permission announcements during an active turn (the CLI exposes no hook for them, and its log does not record `ask_user` while paused), and a conversation whose files are unreadable gets no orb.
 
-### 6.9 Monitors
+### 6.10 Monitors
 
 Every 2 s a background timer (150 ms leeway) reads native agent argv (`CodexSessionsMonitor.agentProcesses()`: `proc_listallpids` and `KERN_PROCARGS2`). `AgentProcessSnapshot` groups records by executable once and detects all five agents without serializing argv back to text. It then applies the snapshot on the main thread:
 
 1. Updates `codex resume` sessions.
 2. Ends Claude Code, OpenCode, Muse Code and Antigravity orbs whose window process has exited.
-3. Gives new Claude Code, OpenCode, Muse Code, Antigravity and Freebuff windows their orbs, and ends idle OpenCode orphans.
+3. Gives new Claude Code, Claude Desktop, OpenCode, Muse Code, Antigravity and Freebuff windows their orbs, and ends idle OpenCode orphans.
 4. Reads Freebuff's chat folders on the same timer queue, applies the newest chat of each live CLI to its orb, and queues the spoken gist on a utility queue when a turn finishes.
 5. Schedules bounded transcript checks on a separate utility queue. A generation and offset check discard results from a previous turn.
 
@@ -258,7 +271,7 @@ additionally observes loginwindow's undocumented distributed notifications
 (`com.apple.screenIsLocked` / `com.apple.screenIsUnlocked`). Their flags are
 independent so waking a display cannot resume a still-locked session.
 
-### 6.10 Connecting agents from Ajustes
+### 6.11 Connecting agents from Ajustes
 
 **Ajustes → Agentes** configures each agent without the repository. The app ships the integrations in `Prisma.app/Contents/Resources/plugin-dist`; pressing **Conectar** copies them to `~/Library/Application Support/Prisma/plugin-dist`, copies `on_stop.sh` and `on_turn.sh` to the support folder and points the Codex and Claude Code marketplaces at that copy.
 
@@ -271,9 +284,9 @@ independent so waking a display cannot resume a still-locked session.
 | Antigravity | Writes the `prisma` entry into `~/.gemini/config/hooks.json` keeping other named hooks, and adds the block to `~/.gemini/config/AGENTS.md`. | That entry and the instruction block; the file goes away when nothing else was in it. |
 | Freebuff | Removes `<support>/freebuff.disabled` and adds the `<ForPrisma>` block to `~/.AGENTS.md` (or an existing `~/.agents.md` / `~/.claude.md` without shadowing it). | Creates `<support>/freebuff.disabled`, removes the instruction block (and the file if nothing else was in it), and closes Freebuff orbs. |
 
-Each row reports *Conectado*, *Falta: …* for a partial install, or that the agent's CLI is missing. Claude Code counts as connected when any Prisma marketplace root holds `plugin/plugin.json`, so an install made earlier by `install.sh` from the repository also counts. The hooks depend on `jq`; when it is missing the section shows a warning instead of failing silently. Codex may restart its app server after answering `hooks/list`, so the trust step uses two short sessions with the messages batched in each.
+Each row reports *Conectado*, *Falta: …* for a partial install, or that the agent's CLI is missing. Claude Code counts as connected when any Prisma marketplace root holds `plugin/plugin.json`, so an install made earlier by `install.sh` from the repository also counts. The Claude desktop app has no row: its Code sessions use the Claude Code plugin and instructions, so they follow that row's state. The hooks depend on `jq`; when it is missing the section shows a warning instead of failing silently. Codex may restart its app server after answering `hooks/list`, so the trust step uses two short sessions with the messages batched in each.
 
-### 6.10 Display modes
+### 6.12 Display modes
 
 **Ajustes → Visualización**, the menu bar and the global shortcut **⌃⌥V** cycle three modes:
 
@@ -287,7 +300,7 @@ Each row reports *Conectado*, *Falta: …* for a partial install, or that the ag
 
 In **Un solo orbe**, `OverlayPanel` distinguishes a click from a drag with a 4 pt threshold. Dragging moves the panel directly and `OverlayController.currentOrbCenter()` converts its frame to a screen-space orb centre; `OrbPlacement.clampedCenter` clamps it to the nearest `NSScreen` using the orb's maximum radius, so it stays visible across displays. The centre persists as `singleOrbCenter` and is restored when the mode returns or the app relaunches; `OverlayController.customCenter` overrides `settings.position` only while the orb is the representative. Hover hit-testing is paused during the drag and refreshed on mouse-up.
 
-### 6.11 App icon
+### 6.13 App icon
 
 `app/Prisma.icns` is generated from the same `SiriLiquidGlassOrbView` used on screen, so the logo cannot drift away from the orb's design. `tools/icon-renderer/render-icon.sh` compiles the current `OverlayView.swift` with the offline blur stand-in and composes a 1024×1024 PNG: a dark squircle on the macOS 824/1024 icon grid with the resting orb centred on it. `make-icns.sh` renders that master, builds every `iconutil` size and refreshes `docs/prisma-icon.png`, the README preview.
 
@@ -318,10 +331,15 @@ swiftc -parse-as-library app/Sources/Prisma/FreebuffSessions.swift \
 # App icon: icns readable, ten sizes and bundle wiring
 bash tests/test_icon.sh
 
-# Window detection for Claude Code, OpenCode, Muse Code and Antigravity
+# Window detection for Claude Code, Claude Desktop, OpenCode, Muse Code and Antigravity
 swiftc -parse-as-library app/Sources/Prisma/CodexSessionsMonitor.swift app/Sources/Prisma/OpenCodeWindows.swift app/Sources/Prisma/ClaudeCodeWindows.swift \
+  app/Sources/Prisma/ClaudeDesktopWindows.swift \
   app/Sources/Prisma/MuseWindows.swift app/Sources/Prisma/AntigravityWindows.swift \
   tests/test_agent_windows.swift -o /tmp/prisma-windows && /tmp/prisma-windows
+
+# Claude Desktop: its session records (local id, Claude Code id, title)
+swiftc -parse-as-library app/Sources/Prisma/ClaudeDesktopSessions.swift \
+  tests/test_claude_desktop_sessions.swift -o /tmp/prisma-desktop && /tmp/prisma-desktop
 
 # codex resume detection; the in-process agent process table matches `ps`
 swiftc app/Sources/Prisma/CodexSessionsMonitor.swift tests/test_codex_sessions_monitor.swift \
@@ -400,6 +418,11 @@ Look at the contact sheet before claiming a transition is smooth: knots, slits, 
 - **Claude Code:**
   - One-shot `claude -p` runs show an orb while they run, from their hooks.
   - Interruptions are detected by the transcript marker, which could change between Claude Code versions, and with a delay of up to 2 s.
+- **Claude Desktop:**
+  - Only the **Code** tab is covered. Cowork runs inside the app's virtual machine and the plain chat has no hooks.
+  - The app's hooks come from the plugin copy in Claude Code's cache, so the desktop sessions pick up a new hook script only after the plugin is reinstalled (**Ajustes → Agentes → Reconectar** on Claude Code). Until then, Prisma still treats those sessions as desktop ones by the process path.
+  - The app decides which binary each session runs and can change its flags; Prisma relies on the session id (`--session-id` / `--resume`) and on the path of the binary.
+  - Windows has no Claude Desktop integration.
 - **Codex** (unchanged): an empty session may not emit its start hook until the first prompt, and a closed terminal can leave the session running.
 - **Tests:** the session registry in `AppDelegate` has no unit tests; it was verified live.
 - **Windows:** the Windows implementation has none of these features.

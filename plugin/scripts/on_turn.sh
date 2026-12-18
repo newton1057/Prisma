@@ -1,6 +1,6 @@
 #!/bin/bash
 # Session signals, turn start and interruptions for every agent.
-# Usage: on_turn.sh [codex|claude-code|opencode|muse|antigravity] [event]
+# Usage: on_turn.sh [codex|claude-code|claude-desktop|opencode|muse|antigravity] [event]
 # Antigravity hooks carry no hook_event_name or source: both come as arguments.
 set -uo pipefail
 INPUT="$(cat)"
@@ -21,29 +21,6 @@ is_codex_transcript() {
   [ -n "$path" ] && [ -f "$path" ] && { head -n 5 "$path" 2>/dev/null || true; } | grep -q '"type":"session_meta"'
 }
 
-# A Codex transcript identifies Codex even through an older or shared hook.
-# Older Claude Code hooks pass no argument; their transcript identifies them.
-if is_codex_transcript "$TRANSCRIPT"; then
-  SOURCE=codex
-elif [ -z "$SOURCE" ] && [ -n "$TRANSCRIPT" ]; then
-  SOURCE=claude-code
-fi
-
-# Every session of these agents has its own orb, which waits between turns.
-case "$SOURCE" in
-  codex|claude-code|opencode|muse|antigravity) PERSISTENT=1 ;;
-  *) PERSISTENT=0 ;;
-esac
-case "$EVENT" in
-  SessionStart) [ "$PERSISTENT" = 1 ] || { echo '{}'; exit 0; }; ENDPOINT=session/start ;;
-  SessionEnd) if [ "$PERSISTENT" = 1 ]; then ENDPOINT=session/end; else ENDPOINT=interrupt; fi ;;
-  UserPromptSubmit|PreInvocation) ENDPOINT=thinking ;;
-  Interrupt|StopFailure) ENDPOINT=interrupt ;;
-  *) echo '{}'; exit 0 ;;
-esac
-SESSION="$(field '.session_id')"
-[ -n "$SESSION" ] || SESSION="$(field '.conversationId')"
-
 # The Claude Code window's process lets Prisma remove its orb when the window
 # closes and keep the orb in place when it moves on to a new conversation.
 # OpenCode runs its hooks in a shared service: Prisma finds its windows
@@ -61,17 +38,58 @@ agent_pid() {
   done
   printf '%s' "$pid"
 }
+
+# The Claude desktop app runs its own Claude Code binary for its Code tab:
+# those sessions are told apart from terminal ones, so they get their own
+# orbs, label, theme and focus. The desktop marks its environment; the path of
+# the agent binary is the fallback for environments that do not.
+is_claude_desktop() {
+  [ -n "${CLAUDE_CODE_DESKTOP_APP_VERSION:-}" ] && return 0
+  [ "${CLAUDE_CODE_ENTRYPOINT:-}" = "claude-desktop" ] && return 0
+  case "$(ps -o comm= -p "$(agent_pid)" 2>/dev/null)" in
+    */Application\ Support/Claude/claude-code*) return 0 ;;
+  esac
+  return 1
+}
+
+# A Codex transcript identifies Codex even through an older or shared hook.
+# Older Claude Code hooks pass no argument; their transcript identifies them.
+if is_codex_transcript "$TRANSCRIPT"; then
+  SOURCE=codex
+elif [ -z "$SOURCE" ] && [ -n "$TRANSCRIPT" ]; then
+  SOURCE=claude-code
+fi
+
+if [ "$SOURCE" = claude-code ] && is_claude_desktop; then
+  SOURCE=claude-desktop
+fi
+
+# Every session of these agents has its own orb, which waits between turns.
+case "$SOURCE" in
+  codex|claude-code|claude-desktop|opencode|muse|antigravity) PERSISTENT=1 ;;
+  *) PERSISTENT=0 ;;
+esac
+case "$EVENT" in
+  SessionStart) [ "$PERSISTENT" = 1 ] || { echo '{}'; exit 0; }; ENDPOINT=session/start ;;
+  SessionEnd) if [ "$PERSISTENT" = 1 ]; then ENDPOINT=session/end; else ENDPOINT=interrupt; fi ;;
+  UserPromptSubmit|PreInvocation) ENDPOINT=thinking ;;
+  Interrupt|StopFailure) ENDPOINT=interrupt ;;
+  *) echo '{}'; exit 0 ;;
+esac
+SESSION="$(field '.session_id')"
+[ -n "$SESSION" ] || SESSION="$(field '.conversationId')"
+
 PID=""
 WATCH=""
 FOLDER=""
 case "$SOURCE" in
-  claude-code|muse|antigravity)
+  claude-code|claude-desktop|muse|antigravity)
     case "$ENDPOINT" in
       session/start|thinking) PID="$(agent_pid)" ;;
     esac
     ;;
 esac
-if [ "$SOURCE" = claude-code ] && [ "$ENDPOINT" = thinking ]; then
+if { [ "$SOURCE" = claude-code ] || [ "$SOURCE" = claude-desktop ]; } && [ "$ENDPOINT" = thinking ]; then
   # Claude Code has no interrupt hook; Prisma notices Escape in the transcript.
   WATCH="$TRANSCRIPT"
 fi

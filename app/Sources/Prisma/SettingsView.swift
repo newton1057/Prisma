@@ -73,6 +73,15 @@ struct SettingsView: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
 
+                HStack(alignment: .top, spacing: 8) {
+                    Image(systemName: "macwindow")
+                        .foregroundStyle(.secondary)
+                    Text("Claude Desktop usa el plugin de Claude Code: con Claude Code conectado, las sesiones de su pestaña Code tienen orbe y voz. Ni Cowork ni el chat normal ejecutan hooks.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+
                 if !agents.jqAvailable {
                     HStack(spacing: 8) {
                         Image(systemName: "exclamationmark.triangle.fill")
@@ -246,6 +255,7 @@ struct SettingsView: View {
                     .foregroundStyle(.secondary)
                 HaloThemeRow(title: "Codex", selection: $settings.codexTheme)
                 HaloThemeRow(title: "Claude Code", selection: $settings.claudeTheme)
+                HaloThemeRow(title: "Claude Desktop", selection: $settings.claudeDesktopTheme)
                 HaloThemeRow(title: "OpenCode", selection: $settings.openCodeTheme)
                 HaloThemeRow(title: "Muse Code", selection: $settings.museTheme)
                 HaloThemeRow(title: "Antigravity", selection: $settings.antigravityTheme)
@@ -262,7 +272,7 @@ struct SettingsView: View {
                     Spacer()
                 }
 
-                Text("Los plugins de Codex, Claude Code, OpenCode, Muse Code y Antigravity llaman a esta app en 127.0.0.1. Freebuff no necesita plugin: Prisma lee su historial local e instala sus instrucciones globales. Solo se aceptan peticiones con el token local.")
+                Text("Los plugins de Codex, Claude Code, OpenCode, Muse Code y Antigravity llaman a esta app en 127.0.0.1. Claude Desktop usa el de Claude Code. Freebuff no necesita plugin: Prisma lee su historial local e instala sus instrucciones globales. Solo se aceptan peticiones con el token local.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }

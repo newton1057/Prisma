@@ -33,7 +33,26 @@ class ThinkingHookTests(unittest.TestCase):
         curl = bin_dir / 'curl'
         curl.write_text(FAKE_CURL)
         curl.chmod(0o755)
-        self.env = dict(os.environ, HOME=self.temp.name, PATH=str(bin_dir) + os.pathsep + os.environ['PATH'])
+        # The desktop fallback looks at the path of the agent binary; a fake
+        # `ps` answers with it only when a test asks for it.
+        ps = bin_dir / 'ps'
+        ps.write_text('''#!/bin/bash
+[ -n "${FAKE_PS_COMM:-}" ] || exec /bin/ps "$@"
+mode=""
+prev=""
+for arg in "$@"; do
+  if [ "$prev" = "-o" ]; then mode="$arg"; fi
+  prev="$arg"
+done
+case "$mode" in
+  comm=) printf '%s\\n' "$FAKE_PS_COMM" ;;
+  ppid=) printf '%s\\n' "${FAKE_PS_PPID:-1}" ;;
+  *) exit 1 ;;
+esac
+''')
+        ps.chmod(0o755)
+        self.env = dict(os.environ, HOME=self.temp.name, PATH=str(bin_dir) + os.pathsep + os.environ['PATH'],
+                        CLAUDE_CODE_DESKTOP_APP_VERSION='', CLAUDE_CODE_ENTRYPOINT='')
 
     def run_turn(self, event, *args):
         result = subprocess.run(['bash', str(ROOT / 'plugin/scripts/on_turn.sh'), *args],
@@ -71,6 +90,42 @@ class ThinkingHookTests(unittest.TestCase):
         # Claude Code has no interrupt hook: Prisma watches the transcript while thinking.
         self.assertEqual(thinking['transcript_path'], str(transcript))
         self.assertNotIn('transcript_path', start)
+
+    def test_claude_desktop_sessions_are_told_apart(self):
+        transcript = self.home / 'claude.jsonl'
+        transcript.write_text('{"type":"user"}\n')
+        env = dict(self.env, CLAUDE_CODE_DESKTOP_APP_VERSION='19.9903.1')
+        for event in ('SessionStart', 'UserPromptSubmit', 'StopFailure', 'SessionEnd'):
+            result = subprocess.run(['bash', str(ROOT / 'plugin/scripts/on_turn.sh'), 'claude-code'],
+                                    input=json.dumps({'hook_event_name': event, 'session_id': 'desktop-session',
+                                                      'transcript_path': str(transcript)}),
+                                    text=True, capture_output=True, env=env, check=True)
+            self.assertEqual(json.loads(result.stdout), {})
+        self.assertEqual(self.endpoints(), ['session/start', 'thinking', 'interrupt', 'session/end'])
+        start, thinking, interrupt, end = self.payloads()
+        for payload in (start, thinking, interrupt, end):
+            self.assertEqual(payload['source'], 'claude-desktop')
+            self.assertEqual(payload['session_id'], 'desktop-session')
+        self.assertIsInstance(start['pid'], int)
+        self.assertEqual(thinking['transcript_path'], str(transcript))
+
+    def test_claude_desktop_is_recognised_by_the_binary_path(self):
+        transcript = self.home / 'claude.jsonl'
+        transcript.write_text('{"type":"user"}\n')
+        env = dict(self.env, CLAUDE_CODE_ENTRYPOINT='cli',
+                   FAKE_PS_COMM='/Users/me/Library/Application Support/Claude/claude-code-fixed/a/claude.app/Contents/MacOS/claude')
+        subprocess.run(['bash', str(ROOT / 'plugin/scripts/on_turn.sh'), 'claude-code'],
+                       input=json.dumps({'hook_event_name': 'UserPromptSubmit', 'session_id': 'desktop-session',
+                                         'transcript_path': str(transcript)}),
+                       text=True, capture_output=True, env=env, check=True)
+        self.assertEqual(self.payloads()[-1]['source'], 'claude-desktop')
+        # A terminal binary with the same name is a normal Claude Code window.
+        env['FAKE_PS_COMM'] = '/Users/me/.local/bin/claude'
+        subprocess.run(['bash', str(ROOT / 'plugin/scripts/on_turn.sh'), 'claude-code'],
+                       input=json.dumps({'hook_event_name': 'UserPromptSubmit', 'session_id': 'terminal-session',
+                                         'transcript_path': str(transcript)}),
+                       text=True, capture_output=True, env=env, check=True)
+        self.assertEqual(self.payloads()[-1]['source'], 'claude-code')
 
     def test_older_claude_hooks_without_argument_are_recognised(self):
         transcript = self.home / 'claude.jsonl'

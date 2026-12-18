@@ -145,18 +145,20 @@ final class OverlayController {
         self.model.haloTheme = settings.theme(for: agentSource)
         self.model.showHoverInfo = settings.showHoverInfo
         self.model.restsWhenIdle = settings.restIdleOrbs
-        self.themeCancellable = Publishers.CombineLatest(
+        self.themeCancellable = Publishers.CombineLatest3(
             Publishers.CombineLatest4(
                 settings.$haloTheme,
                 settings.$codexTheme,
                 settings.$claudeTheme,
                 settings.$openCodeTheme
             ),
-            Publishers.CombineLatest3(
+            Publishers.CombineLatest4(
                 settings.$museTheme,
                 settings.$antigravityTheme,
-                settings.$singleTheme
-            )
+                settings.$freebuffTheme,
+                settings.$claudeDesktopTheme
+            ),
+            settings.$singleTheme
         )
         .receive(on: DispatchQueue.main)
         .sink { [weak self] _ in

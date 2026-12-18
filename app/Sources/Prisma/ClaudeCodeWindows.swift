@@ -20,6 +20,8 @@ enum ClaudeCodeWindows {
     static func windows(in processes: [AgentProcess]) -> [Int32: String?] {
         var windows: [Int32: String?] = [:]
         for process in processes where process.executable == "claude" {
+            // The desktop app's own Claude Code binary has its own detector.
+            guard !ClaudeDesktopWindows.isDesktop(process) else { continue }
             let pid = process.pid
             let arguments = process.arguments
             // One-shot runs (`-p`) still get an orb from their hooks while they run.

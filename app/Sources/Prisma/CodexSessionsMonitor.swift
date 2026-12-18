@@ -14,6 +14,7 @@ struct AgentProcess: Equatable {
             let fields = line.split(whereSeparator: \.isWhitespace)
             guard fields.count >= 2, let pid = Int32(fields[0]) else { return nil }
             return AgentProcess(pid: pid, executable: URL(fileURLWithPath: String(fields[1])).lastPathComponent,
+                                command: String(fields[1]),
                                 arguments: fields.dropFirst(2).map(String.init))
         }
     }

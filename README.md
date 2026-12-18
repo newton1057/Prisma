@@ -8,7 +8,7 @@
 
 Voice notifications and an animated orb for your coding agents on macOS and Windows.
 
-**Codex · Claude Code · OpenCode · Muse Code · Antigravity · Freebuff**
+**Codex · Claude Code · Claude Desktop · OpenCode · Muse Code · Antigravity · Freebuff**
 
 [Installation](#installation) · [How it works](#how-it-works) · [Settings](#settings) · [Troubleshooting](#troubleshooting)
 
@@ -22,10 +22,10 @@ An animated floating orb appears with each notification. Prisma can also lower b
 
 ## Features
 
-- **Completion and question notifications.** Hear updates and requests for information or confirmation from Codex, Claude Code, OpenCode, Muse Code, Antigravity, and Freebuff.
+- **Completion and question notifications.** Hear updates and requests for information or confirmation from Codex, Claude Code, Claude Desktop, OpenCode, Muse Code, Antigravity, and Freebuff.
 - **Summaries made for listening.** Agents are instructed to add a short voice block to their responses; Prisma extracts and cleans it before speaking.
 - **A choice of voices.** Use Edge Neural TTS, local Piper, or a system voice. The default is Ava Multilingual; if Edge fails, Prisma tries Piper and then the system voice.
-- **Configurable orb.** Choose its position, whether it remains visible briefly after speaking, and independent halo color themes (11 palettes) for Codex, Claude Code, OpenCode, Muse Code, Antigravity, Freebuff, and the single representative orb.
+- **Configurable orb.** Choose its position, whether it remains visible briefly after speaking, and independent halo color themes (11 palettes) for Codex, Claude Code, Claude Desktop, OpenCode, Muse Code, Antigravity, Freebuff, and the single representative orb.
 - **Interactive session orbs (macOS).** Waiting orbs stay compact and semi-transparent (50% opacity) so you can see behind them, expand individually to 95% opacity when thinking, speaking, or hovered, unfold a liquid-glass info capsule with the agent name and session title on hover, and focus their exact terminal window and tab when clicked.
 - **Three display modes (macOS).** Show one orb per session, hide every orb while keeping voice notifications, or show a single dynamic orb that represents all sessions—with its own **Sinergia** lime-and-turquoise palette, configurable in Ajustes—that you can drag anywhere on screen and click to expand the full row. Cycle them with **⌃⌥V**.
 - **A logo made from the orb.** The app icon is rendered from the same orb code, so Finder, Spotlight and **Ajustes** show the same design.
@@ -37,7 +37,7 @@ An animated floating orb appears with each notification. Prisma can also lower b
 
 - **macOS 15 or later.** Prisma builds as a native Swift app. The published DMG is for Apple Silicon.
 - **Apple developer tools** with Swift, plus Git, Python 3 with `venv`, `curl`, and `jq`. For example, install the command line tools with `xcode-select --install` and `jq` with `brew install jq` if you use Homebrew.
-- At least one supported agent: Codex, Claude Code, OpenCode, Muse Code, Antigravity, or Freebuff.
+- At least one supported agent: Codex, Claude Code, Claude Desktop, OpenCode, Muse Code, Antigravity, or Freebuff.
 - Internet access to install dependencies, download the Piper model, and use Edge Neural TTS. Piper and the Apple voice can work offline once prepared.
 
 ### Windows
@@ -71,7 +71,7 @@ cd ~/Desktop/Prisma
 
 #### Connecting your agents
 
-Open **Prisma → Ajustes… → Agentes** and press **Conectar** next to Codex, Claude Code, OpenCode, Muse Code, Antigravity, or Freebuff. Freebuff needs no hooks or plugin: connecting clears its disabled switch, reads the chat history Freebuff writes under `~/.config/manicode`, and adds the voice instruction block to `~/.AGENTS.md` (or your existing `~/.claude.md`) without modifying the CLI. The app installs the hooks, instructions and plugin in your user folder (`~/.codex`, `~/.claude`, `~/.config/opencode`, `~/.config/muse`, `~/.gemini/config`, and `~/.AGENTS.md` / `~/.claude.md`), so it does not need the repository or the DMG's contents afterward. Only the agent's CLI must be installed; when it is missing, the row says so instead of offering the button. **Desconectar** removes only Prisma's changes and leaves the rest of your agent configuration untouched.
+Open **Prisma → Ajustes… → Agentes** and press **Conectar** next to Codex, Claude Code, OpenCode, Muse Code, Antigravity, or Freebuff. Freebuff needs no hooks or plugin: connecting clears its disabled switch, reads the chat history Freebuff writes under `~/.config/manicode`, and adds the voice instruction block to `~/.AGENTS.md` (or your existing `~/.claude.md`) without modifying the CLI. The app installs the hooks, instructions and plugin in your user folder (`~/.codex`, `~/.claude`, `~/.config/opencode`, `~/.config/muse`, `~/.gemini/config`, and `~/.AGENTS.md` / `~/.claude.md`), so it does not need the repository or the DMG's contents afterward. Only the agent's CLI must be installed; when it is missing, the row says so instead of offering the button. **Desconectar** removes only Prisma's changes and leaves the rest of your agent configuration untouched. The Claude desktop app needs no row of its own: its Code sessions use the Claude Code plugin and instructions, so they work as soon as Claude Code is connected.
 
 Notifications cover **local sessions**. Sessions that run in the cloud or on another machine do not execute the hooks or plugin installed on your Mac, so Prisma cannot announce them.
 
@@ -124,7 +124,7 @@ See the [Windows guide](docs/windows.md) for requirements, agent connections, se
 ## How it works
 
 ```text
-Codex / Claude Code / OpenCode / Muse Code / Antigravity / Freebuff
+Codex / Claude Code / Claude Desktop / OpenCode / Muse Code / Antigravity / Freebuff
           │
           │  final response or question
           ▼
@@ -145,13 +145,13 @@ I finished the changes and checked that they work.
 
 Prisma reads the last valid block and ignores tags mentioned in code examples. If the agent omits it, Prisma falls back to the available text and removes links and Markdown, so the notification may be longer. For interactive questions, it can also build an announcement from the question and its options.
 
-The Codex, Muse Code, and Antigravity hooks, the Claude Code plugin hooks, and the OpenCode plugin send notifications to an app server listening on `127.0.0.1`. Freebuff has no hooks: Prisma reads the `log.jsonl` and `chat-messages.json` files each Freebuff window writes under `~/.config/manicode/projects`, tracks turn state incrementally, waits for the final message to finish saving, and speaks its `<ForPrisma>` block (or the opening prose sentences if none is present). Speak and stop requests require a local token. The app uses the first available port in its range and records the active port in `runtime.json`.
+The Codex, Muse Code, and Antigravity hooks, the Claude Code plugin hooks, and the OpenCode plugin send notifications to an app server listening on `127.0.0.1`. The Claude desktop app runs that same Claude Code plugin for its Code tab, so its sessions reach the app the same way. Freebuff has no hooks: Prisma reads the `log.jsonl` and `chat-messages.json` files each Freebuff window writes under `~/.config/manicode/projects`, tracks turn state incrementally, waits for the final message to finish saving, and speaks its `<ForPrisma>` block (or the opening prose sentences if none is present). Speak and stop requests require a local token. The app uses the first available port in its range and records the active port in `runtime.json`.
 
 ## Settings
 
-On macOS, Prisma can show the voice orb as soon as Codex, Claude Code, OpenCode, Muse Code, Antigravity, or Freebuff receives a message. While thinking, its prism light bends into a softly rotating iridescent ring within the glass; when the reply arrives, the ring opens and unrolls into the voice horizon, which reacts to the voice. Enable or disable it under **Animación → Mostrar el orbe mientras el agente piensa**. The setting is enabled by default; restart the agent after installing to load its integration. An interruption returns the session's orb to its waiting appearance. Claude Code has no hook for interruptions, so Prisma notices the interruption Claude Code writes to the session transcript; it reads only the lines added during that turn.
+On macOS, Prisma can show the voice orb as soon as Codex, Claude Code, Claude Desktop, OpenCode, Muse Code, Antigravity, or Freebuff receives a message. While thinking, its prism light bends into a softly rotating iridescent ring within the glass; when the reply arrives, the ring opens and unrolls into the voice horizon, which reacts to the voice. Enable or disable it under **Animación → Mostrar el orbe mientras el agente piensa**. The setting is enabled by default; restart the agent after installing to load its integration. An interruption returns the session's orb to its waiting appearance. Claude Code has no hook for interruptions, so Prisma notices the interruption Claude Code writes to the session transcript; it reads only the lines added during that turn.
 
-Codex, Claude Code, OpenCode, Muse Code, Antigravity, and Freebuff sessions have separate persistent orbs, arranged side by side and wrapped into additional rows if needed. Between turns, each orb rests in a compact, semi-transparent state (50% opacity) so the menu bar and windows behind it remain visible. When a specific session is thinking or speaking—or when you move the pointer over its orb—only that orb expands to its active size and 95% opacity while its neighbors slide slightly aside. Clicking any session orb brings its terminal window and tab (`Terminal.app` or `iTerm2`) directly to the front. Replies from multiple sessions are spoken in order. A waiting orb's light drifts for a few seconds, then slows to a stop and the orb stops redrawing, so a row of waiting sessions costs almost no CPU; it wakes up when you hover over it or its session thinks or speaks. Turn this off under **Animación → Dejar quietos los orbes en espera** to keep every orb moving.
+Codex, Claude Code, Claude Desktop, OpenCode, Muse Code, Antigravity, and Freebuff sessions have separate persistent orbs, arranged side by side and wrapped into additional rows if needed. Between turns, each orb rests in a compact, semi-transparent state (50% opacity) so the menu bar and windows behind it remain visible. When a specific session is thinking or speaking—or when you move the pointer over its orb—only that orb expands to its active size and 95% opacity while its neighbors slide slightly aside. Clicking any session orb brings its terminal window and tab (`Terminal.app` or `iTerm2`) directly to the front, or opens the session in the Claude desktop app. Replies from multiple sessions are spoken in order. A waiting orb's light drifts for a few seconds, then slows to a stop and the orb stops redrawing, so a row of waiting sessions costs almost no CPU; it wakes up when you hover over it or its session thinks or speaks. Turn this off under **Animación → Dejar quietos los orbes en espera** to keep every orb moving.
 
 On macOS, the default wait and brake take about 5.6 seconds in total. Prisma also pauses orb rendering and session polling while the screen is locked or asleep. See the [performance report](docs/performance-2026-11-17.md) for measured CPU, memory, and animation results.
 
@@ -159,6 +159,7 @@ On macOS, the default wait and brake take about 5.6 seconds in total. Prisma als
 
 - **Codex:** Prisma detects open `codex resume <session-id>` terminal clients, including ones already running when Prisma starts, and removes their orbs after those clients close and their queued speech finishes. Other Codex sessions use its session and prompt hooks; depending on the client, an empty session may not emit its start hook until the first prompt, and disconnecting a terminal can leave the underlying session running rather than emit a session-end hook.
 - **Claude Code:** every open Claude Code window has an orb, including windows opened before Prisma started. Its hooks report the window's process, so the orb stays in place when the window moves to another conversation (`/clear`, `/resume`) and leaves when the window closes, even if Claude Code could not send its session-end hook.
+- **Claude Desktop:** the Code sessions of the Claude desktop app get their own orbs, labelled *Claude Desktop* and with their own halo palette. The app runs its own Claude Code binary with the Prisma plugin and the voice instructions from `~/.claude/CLAUDE.md`, so connecting Claude Code is all it needs. Prisma names each orb with the session's title from the app, clicking the orb reopens that session in the app, and the orb leaves when the session's process ends or the app quits. Cowork runs inside its own virtual machine and the plain chat has no hooks, so neither reaches Prisma.
 - **Muse Code:** every open `muse` window has an orb, including windows opened before Prisma started. Its user hooks report the window's process and the turn events; the Stop hook carries the final message, and `request_user_input` questions are announced with their options.
 - **Antigravity:** every open `agy` window has an orb. Its global hooks in `~/.gemini/config/hooks.json` report the conversation and workspace, and the reply is read from the session transcript (`PLANNER_RESPONSE` entries). The `ask_question` and `ask_permission` tools are announced, and the hook answers `allow` so the agent's own permission flow still decides.
 - **OpenCode:** OpenCode runs its agent in a shared background service, so Prisma gives each open OpenCode window (`opencode` or `opencode run`) an orb by watching those processes. A session takes over the orb of the window opened in its folder; with several windows in the same folder, Prisma cannot tell which window shows which session. Sessions from clients Prisma does not see, such as a remote client, get an orb that leaves 20 seconds after their reply.
@@ -174,8 +175,8 @@ The current app interface uses Spanish labels. On macOS, open **Prisma → Ajust
 | **Background audio** | Enable or disable ducking and adjust its strength. |
 | **Animation** | Target display (any connected monitor, active display, or pointer display), global shortcut to switch displays (`⌃⌥M` by default), orb position (top/bottom row, left/right vertical column, center, or corner), global shortcut to cycle positions (`⌃⌥P` by default), thinking mode, how long it stays visible afterward, and whether waiting orbs come to rest. |
 | **Visualización** | All session orbs, hidden orbs, or a single representative orb that can be dragged anywhere and whose position is remembered; global shortcut to cycle the modes (`⌃⌥V` by default) and a button to reset the custom position. |
-| **Halo colors** | Independent halo palette (11 themes) for Codex, Claude Code, OpenCode, Muse Code, Antigravity, and Freebuff across waiting, thinking, and voice states, plus a dedicated palette for the single representative orb. |
-| **Agentes** | Connect or disconnect Codex, Claude Code, OpenCode, Muse Code, Antigravity, and Freebuff. Shows whether each integration is connected, incomplete, or unavailable because its CLI is not installed. It covers local sessions only. |
+| **Halo colors** | Independent halo palette (11 themes) for Codex, Claude Code, Claude Desktop, OpenCode, Muse Code, Antigravity, and Freebuff across waiting, thinking, and voice states, plus a dedicated palette for the single representative orb. |
+| **Agentes** | Connect or disconnect Codex, Claude Code, OpenCode, Muse Code, Antigravity, and Freebuff. Shows whether each integration is connected, incomplete, or unavailable because its CLI is not installed. Claude Desktop uses the Claude Code integration. It covers local sessions only. |
 
 On macOS, ducking is enabled by default and affects the **output device's global volume**, including calls and notifications. By default, it lowers the volume to 35% of its previous level and restores it afterward. Devices whose volume cannot be controlled by macOS are skipped. See [Background audio](docs/audio-ducking.md) for details and limitations. Windows uses per-session ducking; see the [Windows guide](docs/windows.md).
 

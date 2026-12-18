@@ -5,6 +5,7 @@ BUILD="$(mktemp -d /tmp/prisma-checks.XXXXXX)"
 trap 'rm -rf "$BUILD"' EXIT
 MONITOR=(app/Sources/Prisma/CodexSessionsMonitor.swift)
 WINDOWS=(app/Sources/Prisma/OpenCodeWindows.swift app/Sources/Prisma/ClaudeCodeWindows.swift
+         app/Sources/Prisma/ClaudeDesktopWindows.swift
          app/Sources/Prisma/MuseWindows.swift app/Sources/Prisma/AntigravityWindows.swift)
 swiftc -O -swift-version 5 -parse-as-library app/Sources/Prisma/OverlayView.swift \
     app/Sources/Prisma/OrbDisplayMode.swift \
@@ -33,8 +34,12 @@ swiftc -parse-as-library "${MONITOR[@]}" "${WINDOWS[@]}" app/Sources/Prisma/Agen
     tests/test_agent_process_snapshot.swift -o "$BUILD/snapshot"
 "$BUILD/snapshot"
 swiftc -parse-as-library app/Sources/Prisma/SessionMetadataResolver.swift \
+    app/Sources/Prisma/ClaudeDesktopSessions.swift \
     app/Sources/Prisma/ThinkingTranscriptReader.swift tests/test_session_metadata.swift -o "$BUILD/metadata"
 "$BUILD/metadata"
+swiftc -parse-as-library app/Sources/Prisma/ClaudeDesktopSessions.swift \
+    tests/test_claude_desktop_sessions.swift -o "$BUILD/desktop-sessions"
+"$BUILD/desktop-sessions"
 swiftc -parse-as-library app/Sources/Prisma/FreebuffSessions.swift \
     tests/test_freebuff_sessions.swift -o "$BUILD/freebuff"
 "$BUILD/freebuff"

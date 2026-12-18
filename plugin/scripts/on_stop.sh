@@ -1,6 +1,6 @@
 #!/bin/bash
-# Prisma Stop hook compatible with Codex, Claude Code, OpenCode, Muse Code and Antigravity.
-# Usage: on_stop.sh [codex|claude-code|opencode|muse|antigravity] [event]
+# Prisma Stop hook compatible with Codex, Claude Code, Claude Desktop, OpenCode, Muse Code and Antigravity.
+# Usage: on_stop.sh [codex|claude-code|claude-desktop|opencode|muse|antigravity] [event]
 set -uo pipefail
 
 INPUT="$(cat)"
@@ -423,8 +423,23 @@ agent_pid() {
   printf '%s' "$pid"
 }
 AGENT_PID=""
+# The Claude desktop app runs its own Claude Code binary for its Code tab:
+# its replies are told apart from terminal ones so they reach the orb of the
+# desktop session, with its own label, theme and focus. The desktop marks its
+# environment; the path of the agent binary is the fallback.
+is_claude_desktop() {
+  [ -n "${CLAUDE_CODE_DESKTOP_APP_VERSION:-}" ] && return 0
+  [ "${CLAUDE_CODE_ENTRYPOINT:-}" = "claude-desktop" ] && return 0
+  case "$(ps -o comm= -p "$(agent_pid)" 2>/dev/null)" in
+    */Application\ Support/Claude/claude-code*) return 0 ;;
+  esac
+  return 1
+}
+if [ "$SOURCE" = claude-code ] && is_claude_desktop; then
+  SOURCE=claude-desktop
+fi
 case "$SOURCE" in
-  claude-code|muse|antigravity) AGENT_PID="$(agent_pid)" ;;
+  claude-code|claude-desktop|muse|antigravity) AGENT_PID="$(agent_pid)" ;;
 esac
 case "$AGENT_PID" in *[!0-9]*) AGENT_PID="" ;; esac
 

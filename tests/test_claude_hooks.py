@@ -38,11 +38,12 @@ printf '%s' '{"app":"Prisma"}'
         curl.chmod(0o755)
         self.payloads = home / 'payloads.jsonl'
         self.env = dict(os.environ, HOME=str(home), PATH=str(bin_dir) + os.pathsep + os.environ['PATH'],
-                        PRISMA_TEST_PAYLOADS=str(self.payloads))
+                        PRISMA_TEST_PAYLOADS=str(self.payloads),
+                        CLAUDE_CODE_DESKTOP_APP_VERSION='', CLAUDE_CODE_ENTRYPOINT='')
 
-    def run_hook(self, event):
+    def run_hook(self, event, env=None):
         result = subprocess.run(['bash', str(HOOK)], input=json.dumps(event), text=True,
-                                capture_output=True, env=self.env, check=True)
+                                capture_output=True, env=env or self.env, check=True)
         self.assertEqual(json.loads(result.stdout), {})
 
     def messages(self):
@@ -77,6 +78,25 @@ printf '%s' '{"app":"Prisma"}'
         self.assertEqual(message['text'], 'Listo, terminé.')
         self.assertEqual(message['source'], 'claude-code')
         self.assertIsInstance(message['pid'], int)
+
+    def test_claude_desktop_replies_are_told_apart(self):
+        transcript = Path(self.temp.name) / 'claude.jsonl'
+        line = {'type': 'assistant', 'message': {'role': 'assistant', 'content': [
+            {'type': 'text', 'text': 'Hecho.\n\n<ForPrisma>\nListo, terminé.\n</ForPrisma>'}]}}
+        transcript.write_text(json.dumps(line, separators=(',', ':')) + '\n')
+        env = dict(self.env, CLAUDE_CODE_DESKTOP_APP_VERSION='19.9903.1')
+        self.run_hook({'hook_event_name': 'Stop', 'session_id': 'desktop-session',
+                       'transcript_path': str(transcript)}, env=env)
+        message = self.messages()[0]
+        self.assertEqual(message['text'], 'Listo, terminé.')
+        self.assertEqual(message['source'], 'claude-desktop')
+        self.assertIsInstance(message['pid'], int)
+        # The desktop app's own question cards are announced the same way.
+        self.run_hook({'hook_event_name': 'PreToolUse', 'tool_name': 'AskUserQuestion',
+                       'session_id': 'desktop-session', 'tool_input': {'questions': [
+                           {'question': '¿Seguimos?', 'options': [{'label': 'Sí'}, {'label': 'No'}]}]}}, env=env)
+        self.assertEqual(self.messages()[1]['source'], 'claude-desktop')
+        self.assertEqual(self.messages()[1]['text'], '¿Seguimos? Opciones: Sí, No.')
 
     def test_claude_permission_and_unrelated_tool(self):
         self.run_hook({'hook_event_name': 'PreToolUse', 'tool_name': 'Read'})
