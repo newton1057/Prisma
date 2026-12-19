@@ -9,9 +9,11 @@ final class AppState: ObservableObject {
     @Published var serverStatus = "Iniciando…"
     @Published var piperReady = false
     @Published var isSpeaking = false
+    @Published var canRepeat = false
 
     var testVoice: () -> Void = {}
     var stopSpeaking: () -> Void = {}
+    var repeatLast: () -> Void = {}
     var openSettings: () -> Void = {}
     var quit: () -> Void = {}
 }
@@ -29,6 +31,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var updater: Updater!
     private var voiceSetup: VoiceSetupController!
     private var updaterMenuItem: NSMenuItem?
+    private var repeatMenuItem: NSMenuItem?
     private var updaterCancellable: AnyCancellable?
     private var voiceReadyCancellable: AnyCancellable?
     private var server: HTTPServer?
@@ -38,12 +41,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private struct QueuedSpeech {
         var request: SpeakRequest
         let enqueuedAt: Date
+        var allowDuplicate: Bool = false
     }
 
     private var sessionOverlays: [String: OverlayController] = [:]
     private var sessionOrder: [String] = []
     private var speechQueue: [QueuedSpeech] = []
     private var activeSpeechSession: String?
+    /// The most recent request that actually started speaking; used by Repeat.
+    private var lastSpokenRequest: SpeakRequest?
     private var isSpeaking = false
     private var closingSessions: Set<String> = []
     private var resumedSessions: Set<String> = []
@@ -175,6 +181,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             self.playNextSpeech()
         }
         appState.stopSpeaking = { [weak self] in self?.stopAll() }
+        appState.repeatLast = { [weak self] in self?.repeatLast() }
         appState.openSettings = { [weak self] in self?.showSettings() }
         appState.quit = { NSApp.terminate(nil) }
 
@@ -276,6 +283,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
         }
         installTerminationHandler()
+        installRepeatScript()
         cleanupOldTempFiles()
 
         if CommandLine.arguments.contains("--settings") {
@@ -319,6 +327,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             onSpeak: { [weak self] request in self?.handleSpeak(request) },
             onStop: { [weak self] in
                 self?.stopAll()
+            },
+            onRepeat: { [weak self] in
+                self?.repeatLast()
             },
             onThinking: { [weak self] event in
                 guard let self, self.settings.showThinking else { return }
@@ -1428,7 +1439,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func playNextSpeech() {
         guard !isSpeaking, !speechQueue.isEmpty else { return }
-        let request = speechQueue.removeFirst().request
+        let queued = speechQueue.removeFirst()
+        let request = queued.request
         let target = request.session_id.flatMap { sessionOverlays[$0] } ?? overlay!
         if target === overlay {
             thinkingTimeout?.cancel()
@@ -1443,9 +1455,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         appState.isSpeaking = true
         let started = speech.speak(text: request.text, mode: settings.mode, cwd: request.cwd,
                                    sessionID: request.session_id, engineOverride: request.engine,
-                                   voiceOverride: request.voice)
+                                   voiceOverride: request.voice,
+                                   allowDuplicate: queued.allowDuplicate)
         target.model.isThinking = false
-        if !started {
+        if started {
+            lastSpokenRequest = request
+            updateRepeatAvailability()
+        } else {
             isSpeaking = false
             AppActivity.running = false
             appState.isSpeaking = false
@@ -1453,6 +1469,29 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             if let id = request.session_id { finishClosingSessionIfReady(id) }
             playNextSpeech()
         }
+    }
+
+    /// Stops current speech and replays the last request that started
+    /// speaking, on its session orb while the session is still open.
+    private func repeatLast() {
+        guard let original = lastSpokenRequest else { return }
+        stopAll()
+        var request = original
+        if let id = request.session_id, sessionOverlays[id] == nil {
+            request.session_id = nil
+            request.source = nil
+            request.pid = nil
+        }
+        speechQueue.append(QueuedSpeech(request: request, enqueuedAt: Date(), allowDuplicate: true))
+        playNextSpeech()
+    }
+
+    private func updateRepeatAvailability() {
+        let available = lastSpokenRequest != nil
+        if appState.canRepeat != available {
+            appState.canRepeat = available
+        }
+        repeatMenuItem?.isEnabled = available
     }
 
     /// `pkill` / SIGTERM does not trigger `applicationWillTerminate`, so we
@@ -1483,7 +1522,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
 
         let menu = NSMenu()
+        menu.autoenablesItems = false
         menu.addItem(NSMenuItem(title: "Probar voz", action: #selector(testVoiceAction), keyEquivalent: "t"))
+        let repeatItem = NSMenuItem(title: "Repetir último mensaje", action: #selector(repeatLastAction), keyEquivalent: "r")
+        repeatItem.isEnabled = false
+        repeatMenuItem = repeatItem
+        menu.addItem(repeatItem)
         let updates = NSMenuItem(title: "Buscar actualizaciones…", action: #selector(checkForUpdatesAction), keyEquivalent: "")
         updaterMenuItem = updates
         menu.addItem(updates)
@@ -1609,6 +1653,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         appState.testVoice()
     }
 
+    @objc private func repeatLastAction() {
+        repeatLast()
+    }
+
     @objc private func checkForUpdatesAction() {
         Task { [weak self] in await self?.updater.check(manually: true) }
     }
@@ -1705,6 +1753,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         settingsWindow?.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
+    }
+
+    /// Keeps the repeat command available in Application Support even when
+    /// no agent has been connected yet.
+    private func installRepeatScript() {
+        let fm = FileManager.default
+        let bundled = Bundle.main.resourceURL?
+            .appendingPathComponent("plugin-dist/plugin/scripts/repeat.sh")
+        let repo = AppPaths.defaultProjectRoot.appendingPathComponent("plugin/scripts/repeat.sh")
+        let source: URL
+        if let bundled, fm.fileExists(atPath: bundled.path) {
+            source = bundled
+        } else if fm.fileExists(atPath: repo.path) {
+            source = repo
+        } else {
+            return
+        }
+        let destination = AppPaths.appSupport.appendingPathComponent("repeat.sh")
+        try? fm.removeItem(at: destination)
+        try? fm.copyItem(at: source, to: destination)
+        try? fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: destination.path)
     }
 
     private func cleanupOldTempFiles() {

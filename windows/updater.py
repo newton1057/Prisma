@@ -455,6 +455,10 @@ def install_files(staged: Path, support: Path) -> list[str]:
     for source in sorted(windows.glob('*.py')):
         _replace_file(source, support / source.name)
         changed.append(source.name)
+    repeat_script = windows / 'repeat.ps1'
+    if repeat_script.is_file():
+        _replace_file(repeat_script, support / 'repeat.ps1')
+        changed.append('repeat.ps1')
     requirements = windows / 'requirements.txt'
     if requirements.is_file():
         _replace_file(requirements, support / 'requirements.txt')

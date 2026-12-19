@@ -25,6 +25,7 @@ An animated floating orb appears with each notification. Prisma can also lower b
 - **Completion and question notifications.** Hear updates and requests for information or confirmation from Codex, Claude Code, Claude Desktop, OpenCode, Muse Code, Antigravity, and Freebuff.
 - **Summaries made for listening.** Agents are instructed to add a short voice block to their responses; Prisma extracts and cleans it before speaking.
 - **A choice of voices.** Use Edge Neural TTS, local Piper, or a system voice. The default is Ava Multilingual; if Edge fails, Prisma tries Piper and then the system voice. **Ajustes → Voz → Preparar voces** installs the Python environment and Piper model from the app when they are missing.
+- **Repeat the last message.** Press **Repetir último mensaje** in **Ajustes → Voz**, choose **Repetir último mensaje** in the menu bar or tray menu, run `./repeat.sh` from the repository (or `~/Library/Application Support/Prisma/repeat.sh`), or `POST /repeat` / `windows\repeat.ps1`.
 - **Configurable orb.** Choose its position, whether it remains visible briefly after speaking, and independent halo color themes (11 palettes) for Codex, Claude Code, Claude Desktop, OpenCode, Muse Code, Antigravity, Freebuff, and the single representative orb.
 - **Interactive session orbs (macOS).** Waiting orbs stay compact and semi-transparent (50% opacity) so you can see behind them, expand individually to 95% opacity when thinking, speaking, or hovered, unfold a liquid-glass info capsule with the agent name and session title on hover, and focus their exact terminal window and tab when clicked.
 - **Three display modes (macOS).** Show one orb per session, hide every orb while keeping voice notifications, or show a single dynamic orb that represents all sessions—with its own **Sinergia** lime-and-turquoise palette, configurable in Ajustes—that you can drag anywhere on screen and click to expand the full row. Cycle them with **⌃⌥V**.
@@ -83,6 +84,12 @@ To check the installation, select **Probar voz** (Test voice) from Prisma's menu
 
 ```bash
 ./test.sh "Hello. Prisma is working on your Mac."
+```
+
+To hear the last message again without sending a new one, use **Repetir último mensaje** in **Ajustes → Voz** or the menu bar, or run:
+
+```bash
+./repeat.sh
 ```
 
 Then start or restart an agent and ask it to complete a short task. To check question notifications, ask it to use an interactive question tool.
@@ -171,7 +178,7 @@ The current app interface uses Spanish labels. On macOS, open **Prisma → Ajust
 
 | Setting | Options |
 | --- | --- |
-| **Engine and voice** | Edge Neural TTS, local Piper, or the system voice. Edge offers multilingual and regional voices. **Preparar voces** installs the Python environment, `edge-tts`, `piper-tts` and the local Piper model in Application Support when missing; **Revisar voces** checks or repairs them. |
+| **Engine and voice** | Edge Neural TTS, local Piper, or the system voice. Edge offers multilingual and regional voices. **Preparar voces** installs the Python environment, `edge-tts`, `piper-tts` and the local Piper model in Application Support when missing; **Revisar voces** checks or repairs them. **Repetir último mensaje** replays the last spoken notice; **Detener** stops speech. |
 | **Reading mode** | Full message, short summary, or notice only. These modes apply to the text received by the app. |
 | **Speed** | 0.8× to 1.2×. |
 | **Background audio** | Enable or disable ducking and adjust its strength. |
@@ -224,6 +231,7 @@ samples/             Voice samples
 setup_voice.sh       Prepares voice dependencies and model
 install.sh           Builds and installs Prisma and its integrations
 test.sh              Sends a test notification to the app
+repeat.sh            Repeats the last spoken message
 ```
 
 ## Documentation

@@ -986,7 +986,7 @@ struct AgentInstaller {
             at: paths.support.appendingPathComponent("scripts", isDirectory: true),
             withIntermediateDirectories: true
         )
-        for name in ["on_stop.sh", "on_turn.sh"] {
+        for name in ["on_stop.sh", "on_turn.sh", "repeat.sh"] {
             let source = scripts.appendingPathComponent(name)
             let destinations = [
                 paths.support.appendingPathComponent(name),

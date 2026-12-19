@@ -65,6 +65,7 @@ final class HTTPServer {
     private let token: String
     private let onSpeak: (SpeakRequest) -> Void
     private let onStop: () -> Void
+    private let onRepeat: () -> Void
     private let onThinking: (ThinkingRequest) -> Void
     private let onInterrupt: (ThinkingRequest) -> Void
     private let onSessionStart: (ThinkingRequest) -> Void
@@ -83,6 +84,7 @@ final class HTTPServer {
         token: String,
         onSpeak: @escaping (SpeakRequest) -> Void,
         onStop: @escaping () -> Void,
+        onRepeat: @escaping () -> Void,
         onThinking: @escaping (ThinkingRequest) -> Void,
         onInterrupt: @escaping (ThinkingRequest) -> Void,
         onSessionStart: @escaping (ThinkingRequest) -> Void,
@@ -96,6 +98,7 @@ final class HTTPServer {
         self.token = token
         self.onSpeak = onSpeak
         self.onStop = onStop
+        self.onRepeat = onRepeat
         self.onThinking = onThinking
         self.onInterrupt = onInterrupt
         self.onSessionStart = onSessionStart
@@ -243,6 +246,10 @@ final class HTTPServer {
 
         case ("POST", "/stop"):
             DispatchQueue.main.async { self.onStop() }
+            respond(connection, status: 200, json: ["ok": true])
+
+        case ("POST", "/repeat"):
+            DispatchQueue.main.async { self.onRepeat() }
             respond(connection, status: 200, json: ["ok": true])
 
         default:

@@ -1,4 +1,4 @@
-Prisma para Windows 1.0.15
+Prisma para Windows 1.0.16
 ==========================
 
 Prisma lee en voz alta las respuestas de Codex, Claude Code, OpenCode, Muse
@@ -92,10 +92,16 @@ la carpeta Prisma:
 
   powershell -NoProfile -ExecutionPolicy Bypass -File .\windows\test.ps1 -Engine windows
 
+Para escuchar otra vez el último mensaje hablado, elige "Repetir último
+mensaje" en el menú de la bandeja o en Ajustes, o ejecuta:
+
+  powershell -NoProfile -ExecutionPolicy Bypass -File .\windows\repeat.ps1
+
 En Ajustes puedes cambiar el motor, la voz de Edge, el modo de lectura, la
 velocidad, el color del halo, la posición del orbe, la visibilidad y la
-atenuación del audio de fondo. La sección "Actualizaciones" comprueba si hay
-una versión nueva firmada.
+atenuación del audio de fondo; los botones de voz permiten probar, repetir
+o detener el audio. La sección "Actualizaciones" comprueba si hay una
+versión nueva firmada.
 
 Problemas frecuentes
 --------------------

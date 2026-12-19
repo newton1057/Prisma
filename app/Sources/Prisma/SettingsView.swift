@@ -218,6 +218,11 @@ struct SettingsView: View {
                     Button("Probar voz") {
                         appState.testVoice()
                     }
+                    Button("Repetir último mensaje") {
+                        appState.repeatLast()
+                    }
+                    .disabled(!appState.canRepeat)
+                    .help("Repite el último mensaje que habló Prisma")
                     Button("Detener") {
                         appState.stopSpeaking()
                     }

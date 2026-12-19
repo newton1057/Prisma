@@ -179,6 +179,7 @@ All requests except `/health` need the `X-Prisma-Token` header (the token is in 
 | `POST /session/start` | `session_id`, `source`, `pid`, `directory` | Ensures the session's orb. |
 | `POST /session/end` | `session_id` | Ends the session's orb. |
 | `POST /stop` | — | Stops speech and every thinking state. |
+| `POST /repeat` | — | Stops current speech and replays the last message that started speaking. |
 
 `source` is `codex`, `claude-code`, `claude-desktop`, `opencode`, `muse`, `antigravity` or `freebuff`; other sources use the overlay orb. `pid` is only honoured for Claude Code, Claude Desktop, OpenCode, Muse Code, Antigravity and Freebuff.
 
@@ -310,6 +311,8 @@ The default pose is the **Prisma Original** palette while waiting: the amber and
 ## 7. Speech queue
 
 Requests are spoken one at a time in arrival order on the orb of their session (`playNextSpeech`); thinking ends when a session's speech starts. When an orb is handed over to a new session id, queued requests and the active speech move with it.
+
+The app remembers the last request that actually started speaking. **Repetir último mensaje** (Ajustes → Voz, the menu bar, or `POST /repeat`) stops current speech, clears the queue and replays that request immediately, bypassing the two-second duplicate guard in `SpeechController`. If its session orb is still open the replay uses it; otherwise it uses the main overlay. `plugin/scripts/repeat.sh` (also copied to Application Support and exposed as `./repeat.sh` in the repository) sends this request, and the Windows tray, Ajustes and `windows/repeat.ps1` provide the same action.
 
 ## 8. Verification
 

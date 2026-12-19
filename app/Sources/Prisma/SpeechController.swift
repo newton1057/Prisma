@@ -193,10 +193,12 @@ final class SpeechController {
         cwd: String? = nil,
         sessionID: String? = nil,
         engineOverride: String? = nil,
-        voiceOverride: String? = nil
+        voiceOverride: String? = nil,
+        allowDuplicate: Bool = false
     ) -> Bool {
         let signature = "\(sessionID ?? "")|\(engineOverride ?? "")|\(voiceOverride ?? "")|\(text)"
-        if signature == lastSignature,
+        if !allowDuplicate,
+           signature == lastSignature,
            let lastSignatureTime,
            Date().timeIntervalSince(lastSignatureTime) < 2.0 {
             return false

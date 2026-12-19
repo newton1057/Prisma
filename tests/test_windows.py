@@ -82,6 +82,12 @@ class ServerTests(unittest.TestCase):
             request = urllib.request.Request(base + '/speak', data=data, headers={'X-Prisma-Token':'secret'})
             with urllib.request.urlopen(request) as r: self.assertTrue(json.load(r)['ok'])
             self.assertEqual(server.events.get_nowait(), ('speak', {'text':'Hola'}))
+            repeat = urllib.request.Request(base + '/repeat', data=b'{}')
+            with self.assertRaises(urllib.error.HTTPError) as e: urllib.request.urlopen(repeat)
+            self.assertEqual(e.exception.code, 401)
+            repeat = urllib.request.Request(base + '/repeat', data=b'{}', headers={'X-Prisma-Token':'secret'})
+            with urllib.request.urlopen(repeat) as r: self.assertTrue(json.load(r)['ok'])
+            self.assertEqual(server.events.get_nowait(), ('repeat', None))
         finally: server.shutdown(); server.server_close(); thread.join()
 
 
@@ -292,7 +298,7 @@ class AgentTests(unittest.TestCase):
             agents.ensure_support()
         finally:
             self.ensure.start()
-        for name in ('app.py', 'common.py', 'hook.py', 'agents.py', 'orb.py', 'overlay.py'):
+        for name in ('app.py', 'common.py', 'hook.py', 'agents.py', 'orb.py', 'overlay.py', 'repeat.ps1'):
             self.assertTrue((self.support / name).exists(), name)
         self.assertTrue((self.support / 'plugin-dist' / 'plugin' / 'AGENTS.md').exists())
 
@@ -364,6 +370,32 @@ class InstallTests(unittest.TestCase):
 
 
 class AgentUiTests(unittest.TestCase):
+    def test_repeat_replays_the_last_spoken_payload(self):
+        instance = object.__new__(app.App)
+        instance.events = queue.Queue()
+        instance.settings = {}
+        instance.last_payload = None
+        instance.repeat_button = None
+        spoken = []
+        class FakeSpeech:
+            serial = 0
+            def speak(self, payload, settings):
+                spoken.append(dict(payload)); self.serial += 1
+        class FakeRoot:
+            def after(self, delay, callback): pass
+        instance.speech = FakeSpeech()
+        instance.root = FakeRoot()
+        instance.refresh_tray_menu = lambda: None
+        instance.events.put(('speak', {'text': 'Primero', 'session_id': 's1'}))
+        instance.events.put(('speak', {'text': 'Segundo', 'session_id': 's2'}))
+        instance.events.put(('repeat', None))
+        instance.poll()
+        self.assertEqual(spoken, [
+            {'text': 'Primero', 'session_id': 's1'},
+            {'text': 'Segundo', 'session_id': 's2'},
+            {'text': 'Segundo', 'session_id': 's2'},
+        ])
+
     def test_worker_reports_result_and_error(self):
         instance = object.__new__(app.App)
         instance.events = queue.Queue()
@@ -629,12 +661,15 @@ class UpdateTests(unittest.TestCase):
             (staged / 'windows').mkdir(parents=True)
             (staged / 'windows' / 'app.py').write_text('new', encoding='utf-8')
             (staged / 'windows' / 'common.py').write_text("VERSION = '1.0.3'\nBUILD = 3\n", encoding='utf-8')
+            (staged / 'windows' / 'repeat.ps1').write_text('# repeat\n', encoding='utf-8')
             (staged / 'windows' / 'requirements.txt').write_text('Pillow>=10,<13\n', encoding='utf-8')
             (staged / 'plugin').mkdir(parents=True)
             (staged / 'plugin' / 'AGENTS.md').write_text('new plugin', encoding='utf-8')
             self.assertTrue(updater.requirements_changed(staged, support))
             changed = updater.install_files(staged, support)
             self.assertIn('app.py', changed)
+            self.assertIn('repeat.ps1', changed)
+            self.assertEqual((support / 'repeat.ps1').read_text(encoding='utf-8'), '# repeat\n')
             self.assertEqual((support / 'app.py').read_text(encoding='utf-8'), 'new')
             self.assertEqual((support / 'settings.json').read_text(encoding='utf-8'), '{"theme":"solar"}')
             self.assertEqual((support / 'venv' / 'Scripts' / 'python.exe').read_text(encoding='utf-8'), 'python')

@@ -66,9 +66,12 @@ class Handler(BaseHTTPRequestHandler):
         if not auth and self.headers.get('Authorization', '').startswith('Bearer '): auth = self.headers['Authorization'][7:]
         if not hmac.compare_digest(auth, self.server.token):
             self.reply(401, {'ok': False, 'error': 'unauthorized'}); return
-        if self.path.split('?')[0] == '/stop':
+        path = self.path.split('?')[0]
+        if path == '/stop':
             self.server.events.put(('stop', None)); self.reply(200, {'ok': True}); return
-        if self.path.split('?')[0] != '/speak':
+        if path == '/repeat':
+            self.server.events.put(('repeat', None)); self.reply(200, {'ok': True}); return
+        if path != '/speak':
             self.reply(404, {'ok': False}); return
         try:
             length = int(self.headers.get('Content-Length', '0'))
@@ -211,6 +214,7 @@ class App:
     def __init__(self):
         self.root = tk.Tk(); self.root.withdraw()
         self.events = queue.Queue(); self.settings = load_settings(); self.speech = Speech(self.events)
+        self.last_payload = None; self.repeat_button = None
         self.agent_busy = None; self.agent_overrides = {}; self.agent_warnings = []
         self.update_state = 'idle'; self.update_manifest = None; self.update_detail = ''
         self.update_progress = 0; self.update_thread = None; self.updating = False
@@ -248,6 +252,7 @@ class App:
             update = pystray.MenuItem('Buscar actualizaciones…', lambda icon, item: self.events.put(('update-check', True)))
         return pystray.Menu(
             pystray.MenuItem('Probar voz', lambda icon, item: self.events.put(('speak', {'text': 'Hola. Prisma está funcionando en Windows.'}))),
+            pystray.MenuItem('Repetir último mensaje', lambda icon, item: self.events.put(('repeat', None)), enabled=bool(self.last_payload)),
             pystray.MenuItem('Ajustes', lambda icon, item: self.events.put(('settings', None)), default=True),
             update,
             pystray.MenuItem('Detener voz', lambda icon, item: self.events.put(('stop', None))),
@@ -265,7 +270,14 @@ class App:
         try:
             while True:
                 action, data = self.events.get_nowait()
-                if action == 'speak': self.speech.speak(data, self.settings)
+                if action == 'speak':
+                    first = self.last_payload is None
+                    self.last_payload = dict(data)
+                    if first: self.refresh_tray_menu()
+                    self.enable_repeat_button()
+                    self.speech.speak(data, self.settings)
+                elif action == 'repeat':
+                    if self.last_payload: self.speech.speak(dict(self.last_payload), self.settings)
                 elif action == 'stop': self.speech.stop(); self.overlay.hide(immediate=True)
                 elif action == 'show' and data == self.speech.serial: self.show_overlay()
                 elif action == 'hide' and data == self.speech.serial: self.root.after(1200 if self.settings['stayVisible'] else 200, lambda s=data: self.hide_overlay() if s == self.speech.serial else None)
@@ -279,6 +291,13 @@ class App:
                 elif action == 'quit': self.close(); return
         except queue.Empty: pass
         self.root.after(50, self.poll)
+    def enable_repeat_button(self):
+        button = self.repeat_button
+        if button is None: return
+        try:
+            if button.winfo_exists(): button.state(['!disabled'])
+        except tk.TclError:
+            self.repeat_button = None
     def show_overlay(self):
         self.overlay.show(speaking=True)
     def hide_overlay(self):
@@ -314,7 +333,13 @@ class App:
             self.settings.update(values); SETTINGS_PATH.write_text(json.dumps(self.settings, indent=2), encoding='utf-8')
             self.overlay.set_theme(self.settings['theme']); self.overlay.set_position(self.settings['position'])
             self.dialog.destroy()
-        ttk.Button(frame, text='Guardar', command=save).grid(row=9, columnspan=2, pady=(12,0))
+        actions = ttk.Frame(frame); actions.grid(row=9, columnspan=2, pady=(12, 0))
+        ttk.Button(actions, text='Probar voz', command=lambda: self.events.put(('speak', {'text': 'Hola. Prisma está funcionando en Windows.'}))).grid(row=0, column=0, padx=(0, 6))
+        self.repeat_button = ttk.Button(actions, text='Repetir último mensaje', command=lambda: self.events.put(('repeat', None)))
+        self.repeat_button.grid(row=0, column=1, padx=(0, 6))
+        self.repeat_button.state(['!disabled'] if self.last_payload else ['disabled'])
+        ttk.Button(actions, text='Detener voz', command=lambda: self.events.put(('stop', None))).grid(row=0, column=2, padx=(0, 6))
+        ttk.Button(actions, text='Guardar', command=save).grid(row=0, column=3)
         ttk.Label(outer, text=f'Prisma {VERSION} (build {BUILD})', foreground='#777').grid(row=3, columnspan=2, pady=(10, 0))
         self.refresh_agents(); self.refresh_updates()
     def refresh_agents(self):

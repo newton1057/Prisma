@@ -74,7 +74,7 @@ def ensure_support():
     SUPPORT.mkdir(parents=True, exist_ok=True)
     source_dir = Path(__file__).resolve().parent
     for name in ('app.py', 'common.py', 'hook.py', 'agents.py', 'orb.py', 'overlay.py',
-                 'updater.py', 'update_helper.py'):
+                 'updater.py', 'update_helper.py', 'repeat.ps1'):
         source = source_dir / name
         target = SUPPORT / name
         if os.path.normcase(os.path.realpath(source)) != os.path.normcase(os.path.realpath(target)):

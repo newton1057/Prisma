@@ -70,7 +70,13 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\windows\test.ps1 -Engine p
 powershell -NoProfile -ExecutionPolicy Bypass -File .\windows\test.ps1 -Engine windows
 ```
 
-The current interface uses Spanish labels. In **Ajustes**, change the engine, Edge voice, reading mode, speed, halo colour, orb position, visibility, and ducking, and use **Actualizaciones** to check for a new signed version. The `windows` engine uses a voice installed on the system; its language depends on Windows settings and installed voices. Edge defaults to Ava and supports `andrew`, `emma`, `brian`, `dalia`, `jorge`, `salome`, `ximena`, `alvaro`, and `elena`. If Edge fails, Prisma tries Piper and then the Windows voice; if Piper fails, it tries the Windows voice. The Piper model is a Spanish-language voice.
+To hear the last spoken message again, choose **Repetir último mensaje** in the tray menu or **Ajustes**, or run:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\windows\repeat.ps1
+```
+
+The current interface uses Spanish labels. In **Ajustes**, change the engine, Edge voice, reading mode, speed, halo colour, orb position, visibility, and ducking, use the voice buttons to test, repeat or stop speech, and use **Actualizaciones** to check for a new signed version. The `windows` engine uses a voice installed on the system; its language depends on Windows settings and installed voices. Edge defaults to Ava and supports `andrew`, `emma`, `brian`, `dalia`, `jorge`, `salome`, `ximena`, `alvaro`, and `elena`. If Edge fails, Prisma tries Piper and then the Windows voice; if Piper fails, it tries the Windows voice. The Piper model is a Spanish-language voice.
 
 ## The orb
 
@@ -108,4 +114,4 @@ Updates read the manifest and download the ZIP over HTTPS from the public `prism
 
 ## Validation
 
-Run the portable tests with `python -m unittest discover -s tests -v`. They cover text extraction, questions, hook configuration, the agent connection merge/removal and idempotency, OpenCode files, Muse Code and Antigravity hooks and transcripts, missing CLIs, the Codex trust protocol with a fake app server, orb rendering and transitions, layered-window packing, the signed update manifest and tamper rejection, safe ZIP extraction, runtime replacement with rollback, and the local protocol. To look at the renderer without the app, run `py -3 -m orb <folder>` from the `windows` folder; it writes one PNG per state. On a Windows machine, the remaining checks include a clean installation from the ZIP; all five agent integrations and their questions; token authentication and alternate ports; playback and cancellation for all three engines; the tray, the orb at every halo colour, its placement and click-through; mixer restoration after manual changes and exits; and an update from one published build to the next, including the reopen and the rollback path.
+Run the portable tests with `python -m unittest discover -s tests -v`. They cover text extraction, questions, hook configuration, the agent connection merge/removal and idempotency, OpenCode files, Muse Code and Antigravity hooks and transcripts, missing CLIs, the Codex trust protocol with a fake app server, orb rendering and transitions, layered-window packing, the signed update manifest and tamper rejection, safe ZIP extraction, runtime replacement with rollback, repeat-last payload replay and the local protocol including `/repeat`. To look at the renderer without the app, run `py -3 -m orb <folder>` from the `windows` folder; it writes one PNG per state. On a Windows machine, the remaining checks include a clean installation from the ZIP; all five agent integrations and their questions; token authentication and alternate ports; playback and cancellation for all three engines; the tray, the orb at every halo colour, its placement and click-through; mixer restoration after manual changes and exits; and an update from one published build to the next, including the reopen and the rollback path.

@@ -94,6 +94,10 @@ struct TestAgentConnections {
                "copies on_stop.sh into Application Support")
         expect(fm.fileExists(atPath: paths.support.appendingPathComponent("scripts/on_turn.sh").path),
                "copies on_turn.sh into Application Support/scripts")
+        expect(fm.isExecutableFile(atPath: paths.support.appendingPathComponent("repeat.sh").path),
+               "copies repeat.sh into Application Support")
+        expect(fm.isExecutableFile(atPath: paths.support.appendingPathComponent("scripts/repeat.sh").path),
+               "copies repeat.sh into Application Support/scripts")
         expect(fm.fileExists(atPath: paths.dist.appendingPathComponent("plugin/plugin.json").path),
                "stages the plugin for the agent marketplaces")
 
