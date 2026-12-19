@@ -36,7 +36,7 @@ An animated floating orb appears with each notification. Prisma can also lower b
 ### macOS
 
 - **macOS 15 or later.** Prisma builds as a native Swift app. The published DMG is for Apple Silicon.
-- **Apple developer tools** with Swift, plus Git, Python 3.9 or later with `venv`, `curl`, and `jq`. For example, install the command line tools with `xcode-select --install` and `jq` with `brew install jq` if you use Homebrew. Python is only needed for the neural voices (Edge and Piper); the system voice works without it.
+- **Apple developer tools** with Swift, plus Git, `curl`, and `jq`; Python 3.9 or later with `venv` for a source install. The installed app can download a private Python 3.13 for the neural voices when no compatible Python is available. The system voice works without Python.
 - At least one supported agent: Codex, Claude Code, Claude Desktop, OpenCode, Muse Code, Antigravity, or Freebuff.
 - Internet access to install dependencies, download the Piper model, and use Edge Neural TTS. Piper and the Apple voice can work offline once prepared.
 
@@ -56,7 +56,7 @@ Download the latest **Prisma.dmg** from [Releases](https://github.com/newton1057
 xattr -dr com.apple.quarantine /Applications/Prisma.app
 ```
 
-Without extra dependencies Prisma speaks with the system voice. To use the neural voices (Edge and Piper) from the installed app, open **Prisma → Ajustes… → Voz** and press **Preparar voces**. Prisma uses Python 3.9 or later already on the Mac (for example the Python bundled with the Xcode Command Line Tools, Homebrew, or python.org), creates a virtual environment in `~/Library/Application Support/Prisma/venv`, installs `piper-tts` and `edge-tts`, and downloads the Piper voice model (about 60 MB) with progress and error details in **Ajustes**. While a neural engine is selected without that environment, **Voz** warns that Prisma will speak with a local fallback voice; **Revisar voces** checks or repairs an existing installation. The model is not included in the repository.
+Without extra dependencies Prisma speaks with the system voice. To use the neural voices (Edge and Piper) from the installed app, open **Prisma → Ajustes… → Voz** and press **Preparar voces**. Prisma uses a compatible Python 3.9 or later already on the Mac (for example the Python bundled with the Xcode Command Line Tools, Homebrew, or python.org). If the newest Python is too new for Piper's `onnxruntime` wheels, Prisma tries another installed Python and, when none works, downloads a private SHA-256-verified Python 3.13 (about 23 MB). It creates a virtual environment in `~/Library/Application Support/Prisma/venv`, installs `piper-tts` and `edge-tts`, and downloads the Piper voice model (about 60 MB) with progress and error details in **Ajustes**. While a neural engine is selected without that environment, **Voz** warns that Prisma will speak with a local fallback voice; **Revisar voces** checks or repairs an existing installation. The model is not included in the repository.
 
 To prepare the voice and build from source from the command line, clone the repository and run `setup_voice.sh` once, then `install.sh`:
 
@@ -194,7 +194,7 @@ Available Edge voices include `ava`, `andrew`, `emma`, `brian`, `dalia`, `jorge`
 
 ## Privacy and connectivity
 
-Communication between the plugins and app stays on your computer. **Edge Neural TTS uses an online service:** the prepared notification text is sent to that service to generate audio. For local synthesis, select **Piper Local** or the system voice in settings. **Preparar voces** (or `setup_voice.sh`) downloads Python packages and a voice model from the internet.
+Communication between the plugins and app stays on your computer. **Edge Neural TTS uses an online service:** the prepared notification text is sent to that service to generate audio. For local synthesis, select **Piper Local** or the system voice in settings. **Preparar voces** (or `setup_voice.sh`) downloads Python packages, a private Python 3.13 when needed, and a voice model from the internet.
 
 ## Troubleshooting
 

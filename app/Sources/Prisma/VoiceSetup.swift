@@ -1,10 +1,12 @@
 import Foundation
 import Combine
+import CryptoKit
 
 /// Stage reported while Prisma prepares the local Python environment and the
 /// Piper model used by Edge Neural and Piper voices.
 enum VoiceSetupStage: Equatable {
     case findingPython
+    case downloadingPython
     case creatingEnvironment
     case installingPackages
     case downloadingVoice
@@ -13,6 +15,7 @@ enum VoiceSetupStage: Equatable {
     var title: String {
         switch self {
         case .findingPython: return "Buscando Python 3…"
+        case .downloadingPython: return "Descargando Python 3.13 compatible…"
         case .creatingEnvironment: return "Creando el entorno de voz…"
         case .installingPackages: return "Instalando Edge Neural y Piper…"
         case .downloadingVoice: return "Descargando la voz local (60 MB)…"
@@ -22,20 +25,20 @@ enum VoiceSetupStage: Equatable {
 }
 
 enum VoiceSetupError: LocalizedError {
-    case pythonMissing
     case environmentFailed(String)
     case packageInstallFailed(String)
+    case portablePythonFailed(String)
     case downloadFailed(String)
     case verificationFailed(String)
 
     var errorDescription: String? {
         switch self {
-        case .pythonMissing:
-            return "No encontré un Python 3.9 o posterior compatible con este Mac. Instala las herramientas de línea de comandos con «xcode-select --install» o Python desde python.org y vuelve a intentarlo."
         case .environmentFailed(let detail):
             return "No se pudo crear el entorno de voz. \(detail)"
         case .packageInstallFailed(let detail):
             return "No se pudieron instalar Edge Neural y Piper. Revisa la conexión a Internet e inténtalo de nuevo. \(detail)"
+        case .portablePythonFailed(let detail):
+            return "No se pudo preparar Python 3.13 para la voz. Revisa la conexión a Internet e inténtalo de nuevo. \(detail)"
         case .downloadFailed(let detail):
             return "No se pudo descargar la voz local. Revisa la conexión a Internet e inténtalo de nuevo. \(detail)"
         case .verificationFailed(let detail):
@@ -63,6 +66,10 @@ struct VoiceEnvironmentPaths: Equatable {
     var modelConfig: URL { voices.appendingPathComponent("es_MX-claude-high.onnx.json") }
     var modelDownload: URL { voices.appendingPathComponent("es_MX-claude-high.onnx.download") }
     var modelConfigDownload: URL { voices.appendingPathComponent("es_MX-claude-high.onnx.json.download") }
+    var portableHome: URL { support.appendingPathComponent("python", isDirectory: true) }
+    var portablePython: URL { portableHome.appendingPathComponent("bin/python3") }
+    var portableArchive: URL { support.appendingPathComponent("python-portable.tar.gz") }
+    var portableStaging: URL { support.appendingPathComponent("python-portable-staging", isDirectory: true) }
 }
 
 /// Prepares the environment required by Edge Neural and Piper. The installer
@@ -74,12 +81,37 @@ struct VoiceInstaller {
     static let modelSource = URL(string: "https://huggingface.co/rhasspy/piper-voices/resolve/main/es/es_MX/claude/high/es_MX-claude-high.onnx")!
     static let modelConfigSource = URL(string: "https://huggingface.co/rhasspy/piper-voices/resolve/main/es/es_MX/claude/high/es_MX-claude-high.onnx.json")!
 
+    /// A relocatable CPython used only when no installed Python can install
+    /// Piper's onnxruntime dependency (for example Python 3.15 or Intel 3.14).
+    struct PortablePythonSpec: Equatable {
+        let version: String
+        let url: URL
+        let sha256: String
+    }
+
+    static var portablePythonSpec: PortablePythonSpec {
+#if arch(arm64)
+        PortablePythonSpec(
+            version: "3.13.18",
+            url: URL(string: "https://github.com/astral-sh/python-build-standalone/releases/download/20261215/cpython-3.13.18%2B20261215-aarch64-apple-darwin-install_only_stripped.tar.gz")!,
+            sha256: "d48c41b0e03bb060c3a87e18b00e4b1947671fb0286fa6c9066e1637f40c82c8"
+        )
+#else
+        PortablePythonSpec(
+            version: "3.13.18",
+            url: URL(string: "https://github.com/astral-sh/python-build-standalone/releases/download/20261215/cpython-3.13.18%2B20261215-x86_64-apple-darwin-install_only_stripped.tar.gz")!,
+            sha256: "f42a1c210e73a27dcbecb5bafc0ef6733b5d9f2606c73fc714ecef3e3428cfc0"
+        )
+#endif
+    }
+
     static let baseProbeScript = "import platform, sys, venv, ensurepip; print('%d.%d %s' % (sys.version_info[0], sys.version_info[1], platform.machine()))"
     static let environmentProbeScript = "import platform, sys; print('%d.%d %s' % (sys.version_info[0], sys.version_info[1], platform.machine()))"
     static let importScript = "import edge_tts, piper"
 
     let paths: VoiceEnvironmentPaths
     var basePythons: () -> [String]
+    var portablePython: PortablePythonSpec
     var run: Runner
     var download: Downloader
     var progress: (VoiceSetupStage) -> Void
@@ -87,12 +119,14 @@ struct VoiceInstaller {
     init(
         paths: VoiceEnvironmentPaths,
         basePythons: @escaping () -> [String],
+        portablePython: PortablePythonSpec = VoiceInstaller.portablePythonSpec,
         run: @escaping Runner,
         download: @escaping Downloader,
         progress: @escaping (VoiceSetupStage) -> Void = { _ in }
     ) {
         self.paths = paths
         self.basePythons = basePythons
+        self.portablePython = portablePython
         self.run = run
         self.download = download
         self.progress = progress
@@ -189,16 +223,22 @@ struct VoiceInstaller {
         candidates.append("/Library/Developer/CommandLineTools/usr/bin/python3")
 
         var seen = Set<String>()
-        let commandLineToolsPython = "/Library/Developer/CommandLineTools/usr/bin/python3"
-        let hasCommandLineTools = fileManager.isExecutableFile(atPath: commandLineToolsPython)
         return candidates.filter { path in
             guard fileManager.isExecutableFile(atPath: path) else { return false }
-            let standardized = URL(fileURLWithPath: path).standardizedFileURL.path
             // Avoid the /usr/bin/python3 shim when invoking it would trigger
             // the system's developer tools installation dialog.
-            if standardized == "/usr/bin/python3", !hasCommandLineTools { return false }
+            if skipPythonShim(path, fileManager: fileManager) { return false }
+            let standardized = URL(fileURLWithPath: path).standardizedFileURL.path
             return seen.insert(standardized).inserted
         }
+    }
+
+    static let commandLineToolsPython = "/Library/Developer/CommandLineTools/usr/bin/python3"
+
+    static func skipPythonShim(_ path: String, fileManager: FileManager = .default) -> Bool {
+        let standardized = URL(fileURLWithPath: path).standardizedFileURL.path
+        return standardized == "/usr/bin/python3"
+            && !fileManager.isExecutableFile(atPath: commandLineToolsPython)
     }
 
     private static func versionIsNewer(_ lhs: String, _ rhs: String) -> Bool {
@@ -232,38 +272,14 @@ struct VoiceInstaller {
         let fm = FileManager.default
         try fm.createDirectory(at: paths.support, withIntermediateDirectories: true)
 
-        if !compatiblePython(paths.python.path, script: Self.environmentProbeScript) {
-            let base = try findBasePython()
-            progress(.creatingEnvironment)
-            var arguments = ["-m", "venv"]
-            if fm.fileExists(atPath: paths.venv.path) {
-                arguments.append("--clear")
-            }
-            arguments.append(paths.venv.path)
-            do {
-                _ = try run(base, arguments, 180)
-            } catch {
-                throw VoiceSetupError.environmentFailed(Self.detail(error))
-            }
-            guard compatiblePython(paths.python.path, script: Self.environmentProbeScript) else {
-                throw VoiceSetupError.environmentFailed("El entorno se creó, pero Python no responde como la versión 3.9 o posterior.")
-            }
+        var environmentReady = false
+        if compatiblePython(paths.python.path, script: Self.environmentProbeScript),
+           packagesAvailable() {
+            progress(.installingPackages)
+            environmentReady = true
         }
-
-        progress(.installingPackages)
-        if !packagesAvailable() {
-            do {
-                _ = try run(
-                    paths.python.path,
-                    ["-m", "pip", "install", "--disable-pip-version-check", "--no-cache-dir", "--quiet", "edge-tts", "piper-tts"],
-                    600
-                )
-            } catch {
-                throw VoiceSetupError.packageInstallFailed(Self.detail(error))
-            }
-            guard packagesAvailable() else {
-                throw VoiceSetupError.packageInstallFailed("Edge Neural y Piper no quedaron instalados.")
-            }
+        if !environmentReady {
+            try prepareEnvironment()
         }
 
         if !isModelInstalled {
@@ -278,12 +294,190 @@ struct VoiceInstaller {
         return VoiceSetupResult(python: paths.python.path, model: paths.model.path)
     }
 
-    private func findBasePython() throws -> String {
+    private struct BaseCandidate {
+        let path: String
+        let probe: PythonProbe
+    }
+
+    /// Tries each compatible local Python in preference order. New Python
+    /// releases can lack an onnxruntime wheel for Piper; in that case another
+    /// installed Python may work, and otherwise a private portable Python 3.13
+    /// is downloaded so the user does not have to install one manually.
+    private func prepareEnvironment() throws {
         progress(.findingPython)
-        for candidate in basePythons() where compatiblePython(candidate, script: Self.baseProbeScript) {
-            return candidate
+        for candidate in compatibleBasePythons() {
+            do {
+                try installEnvironment(with: candidate.path)
+                return
+            } catch {
+                if Self.isNetworkFailure(error) { throw error }
+                try? FileManager.default.removeItem(at: paths.venv)
+            }
         }
-        throw VoiceSetupError.pythonMissing
+
+        let portable = try installPortablePython()
+        do {
+            try installEnvironment(with: portable.path)
+        } catch {
+            try? FileManager.default.removeItem(at: paths.venv)
+            throw error
+        }
+    }
+
+    private func installEnvironment(with basePython: String) throws {
+        try createEnvironment(with: basePython)
+        progress(.installingPackages)
+        try installPackages()
+        guard packagesAvailable() else {
+            throw VoiceSetupError.packageInstallFailed("Edge Neural y Piper no quedaron instalados.")
+        }
+    }
+
+    private func compatibleBasePythons() -> [BaseCandidate] {
+        let fm = FileManager.default
+        let venvPath = paths.venv.standardizedFileURL.path
+        var found: [BaseCandidate] = []
+        for path in basePythons() {
+            let trimmed = path.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmed.isEmpty, fm.isExecutableFile(atPath: trimmed) else { continue }
+            let standardized = URL(fileURLWithPath: trimmed).standardizedFileURL.path
+            if standardized == venvPath || standardized.hasPrefix(venvPath + "/") { continue }
+            if Self.skipPythonShim(trimmed, fileManager: fm) { continue }
+            guard let output = try? run(trimmed, ["-c", Self.baseProbeScript], 15),
+                  let probe = Self.parsePythonProbe(output),
+                  Self.isCompatible(probe) else { continue }
+            found.append(BaseCandidate(path: trimmed, probe: probe))
+        }
+        return Self.preferredBaseOrder(found)
+    }
+
+    private static func isPreferredPython(_ probe: PythonProbe) -> Bool {
+        guard probe.major == 3 else { return false }
+        if (9...13).contains(probe.minor) { return true }
+        return probe.minor == 14 && probe.machine == "arm64"
+    }
+
+    private static func preferredBaseOrder(_ candidates: [BaseCandidate]) -> [BaseCandidate] {
+        let preferred = candidates.filter { isPreferredPython($0.probe) }
+        let remaining = candidates.filter { !isPreferredPython($0.probe) }
+        return preferred + remaining
+    }
+
+    private func createEnvironment(with basePython: String) throws {
+        let fm = FileManager.default
+        progress(.creatingEnvironment)
+        var arguments = ["-m", "venv"]
+        if fm.fileExists(atPath: paths.venv.path) {
+            arguments.append("--clear")
+        }
+        arguments.append(paths.venv.path)
+        do {
+            _ = try run(basePython, arguments, 180)
+        } catch {
+            throw VoiceSetupError.environmentFailed(Self.detail(error))
+        }
+        guard compatiblePython(paths.python.path, script: Self.environmentProbeScript) else {
+            throw VoiceSetupError.environmentFailed("El entorno se creó, pero Python no responde como la versión 3.9 o posterior.")
+        }
+    }
+
+    private func installPackages() throws {
+        do {
+            _ = try run(
+                paths.python.path,
+                [
+                    "-m", "pip", "install",
+                    "--disable-pip-version-check",
+                    "--no-cache-dir",
+                    "--quiet",
+                    "--retries", "1",
+                    "--timeout", "30",
+                    "edge-tts>=7,<8",
+                    "piper-tts>=1.3,<2"
+                ],
+                600
+            )
+        } catch {
+            throw VoiceSetupError.packageInstallFailed(Self.detail(error))
+        }
+    }
+
+    private func installPortablePython() throws -> URL {
+        let fm = FileManager.default
+        if compatiblePython(paths.portablePython.path, script: Self.environmentProbeScript) {
+            return paths.portablePython
+        }
+        progress(.downloadingPython)
+        let spec = portablePython
+        let archive = paths.portableArchive
+        let staging = paths.portableStaging
+        try? fm.removeItem(at: archive)
+        try? fm.removeItem(at: staging)
+        defer {
+            try? fm.removeItem(at: archive)
+            try? fm.removeItem(at: staging)
+        }
+
+        do {
+            try download(spec.url, archive)
+        } catch {
+            throw VoiceSetupError.portablePythonFailed(Self.detail(error))
+        }
+
+        do {
+            guard try Self.sha256Hex(of: archive) == spec.sha256.lowercased() else {
+                throw VoiceSetupError.portablePythonFailed("El archivo descargado no coincide con la versión esperada.")
+            }
+            try fm.createDirectory(at: staging, withIntermediateDirectories: true)
+            _ = try run("/usr/bin/tar", ["-xzf", archive.path, "-C", staging.path], 180)
+        } catch let error as VoiceSetupError {
+            throw error
+        } catch {
+            throw VoiceSetupError.portablePythonFailed(Self.detail(error))
+        }
+
+        let extracted = staging.appendingPathComponent("python", isDirectory: true)
+        let extractedPython = extracted.appendingPathComponent("bin/python3")
+        guard compatiblePython(extractedPython.path, script: Self.environmentProbeScript) else {
+            throw VoiceSetupError.portablePythonFailed("El Python descargado no responde como la versión \(spec.version).")
+        }
+        do {
+            try? fm.removeItem(at: paths.portableHome)
+            try fm.createDirectory(at: paths.support, withIntermediateDirectories: true)
+            try fm.moveItem(at: extracted, to: paths.portableHome)
+        } catch {
+            throw VoiceSetupError.portablePythonFailed("No se pudo guardar Python en Application Support. \(Self.detail(error))")
+        }
+        guard compatiblePython(paths.portablePython.path, script: Self.environmentProbeScript) else {
+            throw VoiceSetupError.portablePythonFailed("El Python descargado no se pudo ejecutar desde Application Support.")
+        }
+        return paths.portablePython
+    }
+
+    private static func isNetworkFailure(_ error: Error) -> Bool {
+        let message = error.localizedDescription.lowercased()
+        let markers = [
+            "failed to establish a new connection",
+            "temporary failure in name resolution",
+            "read timed out",
+            "newconnectionerror",
+            "connecttimeouterror",
+            "proxyerror",
+            "could not resolve host",
+            "nodename nor servname provided",
+            "network is unreachable",
+            "connection refused",
+            "connection timed out",
+            "certificate verify failed",
+            "sslerror",
+            "max retries exceeded"
+        ]
+        return markers.contains { message.contains($0) }
+    }
+
+    static func sha256Hex(of file: URL) throws -> String {
+        let data = try Data(contentsOf: file)
+        return SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
     }
 
     private func compatiblePython(_ path: String, script: String) -> Bool {

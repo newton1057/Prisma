@@ -80,7 +80,7 @@ struct SettingsView: View {
                 .controlSize(.small)
             } else {
                 VStack(alignment: .leading, spacing: 6) {
-                    Text("Edge Neural y Piper usan un entorno de Python y la voz local (unos 60 MB). Se instala en Application Support sin tocar el sistema.")
+                    Text("Edge Neural y Piper usan un entorno propio y la voz local (unos 60 MB). Si hace falta, Prisma descarga un Python 3.13 portátil (unos 23 MB). Se instala en Application Support sin tocar el sistema.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
