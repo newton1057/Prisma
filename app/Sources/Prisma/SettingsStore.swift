@@ -157,6 +157,41 @@ enum ScreenShortcut: String, CaseIterable, Identifiable {
     }
 }
 
+enum RepeatShortcut: String, CaseIterable, Identifiable {
+    case ctrlOptionR
+    case ctrlShiftR
+    case optionCommandR
+    case ctrlOptionE
+    case disabled
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .ctrlOptionR: return "⌃⌥R (Control + Opción + R)"
+        case .ctrlShiftR: return "⌃⇧R (Control + Shift + R)"
+        case .optionCommandR: return "⌥⌘R (Opción + Comando + R)"
+        case .ctrlOptionE: return "⌃⌥E (Control + Opción + E)"
+        case .disabled: return "Desactivado"
+        }
+    }
+
+    var carbonKey: (keyCode: UInt32, modifiers: UInt32)? {
+        switch self {
+        case .ctrlOptionR:
+            return (UInt32(kVK_ANSI_R), UInt32(controlKey | optionKey))
+        case .ctrlShiftR:
+            return (UInt32(kVK_ANSI_R), UInt32(controlKey | shiftKey))
+        case .optionCommandR:
+            return (UInt32(kVK_ANSI_R), UInt32(optionKey | cmdKey))
+        case .ctrlOptionE:
+            return (UInt32(kVK_ANSI_E), UInt32(controlKey | optionKey))
+        case .disabled:
+            return nil
+        }
+    }
+}
+
 struct DisplayOption: Identifiable, Equatable {
     let id: String
     let title: String
@@ -201,6 +236,10 @@ final class SettingsStore: ObservableObject {
 
     @Published var displayModeShortcut: DisplayModeShortcut {
         didSet { defaults.set(displayModeShortcut.rawValue, forKey: Keys.displayModeShortcut) }
+    }
+
+    @Published var repeatShortcut: RepeatShortcut {
+        didSet { defaults.set(repeatShortcut.rawValue, forKey: Keys.repeatShortcut) }
     }
 
     func cycleDisplayMode() {
@@ -386,6 +425,7 @@ final class SettingsStore: ObservableObject {
         static let screenShortcut = "screenShortcut"
         static let displayMode = "displayMode"
         static let displayModeShortcut = "displayModeShortcut"
+        static let repeatShortcut = "repeatShortcut"
         static let haloTheme = "haloTheme"
         static let codexTheme = "codexTheme"
         static let claudeTheme = "claudeTheme"
@@ -423,6 +463,7 @@ final class SettingsStore: ObservableObject {
         screenShortcut = ScreenShortcut(rawValue: defaults.string(forKey: Keys.screenShortcut) ?? "") ?? .ctrlOptionM
         displayMode = OrbDisplayMode(rawValue: defaults.string(forKey: Keys.displayMode) ?? "") ?? .all
         displayModeShortcut = DisplayModeShortcut(rawValue: defaults.string(forKey: Keys.displayModeShortcut) ?? "") ?? .ctrlOptionV
+        repeatShortcut = RepeatShortcut(rawValue: defaults.string(forKey: Keys.repeatShortcut) ?? "") ?? .ctrlOptionR
         let fallbackTheme = HaloTheme(rawValue: defaults.string(forKey: Keys.haloTheme) ?? "") ?? .prisma
         haloTheme = fallbackTheme
         codexTheme = HaloTheme(rawValue: defaults.string(forKey: Keys.codexTheme) ?? "") ?? fallbackTheme

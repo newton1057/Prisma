@@ -19,7 +19,22 @@ struct TestOverlayMotion {
         testRowSlide()
         testRest()
         testDisplaySuspension()
+        testGlobalShortcuts()
         print("Overlay motion continuity passed")
+    }
+
+    static func testGlobalShortcuts() {
+        precondition(RepeatShortcut.allCases.contains(.ctrlOptionR),
+                     "⌃⌥R must be the default repeat shortcut")
+        precondition(RepeatShortcut.disabled.carbonKey == nil,
+                     "the disabled repeat shortcut has no key")
+        let all = PositionShortcut.allCases.compactMap(\.carbonKey)
+            + ScreenShortcut.allCases.compactMap(\.carbonKey)
+            + DisplayModeShortcut.allCases.compactMap(\.carbonKey)
+            + RepeatShortcut.allCases.compactMap(\.carbonKey)
+        let signatures = all.map { "\($0.keyCode)-\($0.modifiers)" }
+        precondition(signatures.count == Set(signatures).count,
+                     "enabled global shortcuts must not collide")
     }
 
     static func testDisplaySuspension() {

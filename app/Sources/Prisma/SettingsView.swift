@@ -214,6 +214,12 @@ struct SettingsView: View {
                     Slider(value: $settings.speed, in: 0.8...1.2, step: 0.05)
                 }
 
+                Picker("Atajo para repetir", selection: $settings.repeatShortcut) {
+                    ForEach(RepeatShortcut.allCases) { shortcut in
+                        Text(shortcut.title).tag(shortcut)
+                    }
+                }
+
                 HStack(spacing: 10) {
                     Button("Probar voz") {
                         appState.testVoice()

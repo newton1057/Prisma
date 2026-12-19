@@ -111,10 +111,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var hotKeyRef: EventHotKeyRef?
     private var screenHotKeyRef: EventHotKeyRef?
     private var displayModeHotKeyRef: EventHotKeyRef?
+    private var repeatHotKeyRef: EventHotKeyRef?
     private var hotKeyHandler: EventHandlerRef?
     private var shortcutCancellable: AnyCancellable?
     private var screenShortcutCancellable: AnyCancellable?
     private var displayModeShortcutCancellable: AnyCancellable?
+    private var repeatShortcutCancellable: AnyCancellable?
     private var displayModeCancellable: AnyCancellable?
     private var singleOrbCenterCancellable: AnyCancellable?
     private var displayCancellable: AnyCancellable?
@@ -223,6 +225,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         registerPositionHotKey(settings.positionShortcut)
         registerScreenHotKey(settings.screenShortcut)
         registerDisplayModeHotKey(settings.displayModeShortcut)
+        registerRepeatHotKey(settings.repeatShortcut)
         applyDisplayMode()
         shortcutCancellable = settings.$positionShortcut
             .dropFirst()
@@ -241,6 +244,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             .receive(on: DispatchQueue.main)
             .sink { [weak self] shortcut in
                 self?.registerDisplayModeHotKey(shortcut)
+            }
+        repeatShortcutCancellable = settings.$repeatShortcut
+            .dropFirst()
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] shortcut in
+                self?.registerRepeatHotKey(shortcut)
             }
         displayModeCancellable = settings.$displayMode
             .dropFirst()
@@ -303,6 +312,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if let existing = hotKeyRef { UnregisterEventHotKey(existing) }
         if let existingScreen = screenHotKeyRef { UnregisterEventHotKey(existingScreen) }
         if let existingMode = displayModeHotKeyRef { UnregisterEventHotKey(existingMode) }
+        if let existingRepeat = repeatHotKeyRef { UnregisterEventHotKey(existingRepeat) }
         if let handler = hotKeyHandler { RemoveEventHandler(handler) }
         if let globalMouseMonitor { NSEvent.removeMonitor(globalMouseMonitor) }
         if let localMouseMonitor { NSEvent.removeMonitor(localMouseMonitor) }
@@ -1570,6 +1580,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     AppDelegate.shared?.settings.cycleScreen()
                 } else if id == 3 {
                     AppDelegate.shared?.settings.cycleDisplayMode()
+                } else if id == 4 {
+                    AppDelegate.shared?.repeatLast()
                 } else {
                     AppDelegate.shared?.settings.cyclePosition()
                 }
@@ -1634,6 +1646,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             GetApplicationEventTarget(),
             0,
             &displayModeHotKeyRef
+        )
+    }
+
+    private func registerRepeatHotKey(_ shortcut: RepeatShortcut) {
+        if let existing = repeatHotKeyRef {
+            UnregisterEventHotKey(existing)
+            repeatHotKeyRef = nil
+        }
+        guard let (keyCode, modifiers) = shortcut.carbonKey else { return }
+        let hotKeyID = EventHotKeyID(signature: OSType(0x5052534D), id: 4) // 'PRSM'
+        RegisterEventHotKey(
+            keyCode,
+            modifiers,
+            hotKeyID,
+            GetApplicationEventTarget(),
+            0,
+            &repeatHotKeyRef
         )
     }
 
