@@ -209,6 +209,8 @@ struct TestAgentConnections {
         try? fm.createDirectory(at: localCLI.deletingLastPathComponent(), withIntermediateDirectories: true)
         fm.createFile(atPath: localCLI.path, contents: Data("#!/bin/sh\n".utf8))
         try? fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: localCLI.path)
+        expect(paths.claudeBinary(shellLookup: { nil }) == localCLI.path,
+               "the binary is found by its absolute path without a shell")
         expect(paths.claudeStandaloneExecutable(loginPathAvailable: { false }) == localCLI.path,
                "finds ~/.local/bin/claude outside the login-shell PATH")
 

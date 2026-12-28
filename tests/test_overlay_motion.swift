@@ -28,10 +28,18 @@ struct TestOverlayMotion {
                      "⌃⌥R must be the default repeat shortcut")
         precondition(RepeatShortcut.disabled.carbonKey == nil,
                      "the disabled repeat shortcut has no key")
+        precondition(TalkShortcut.disabled.carbonKey == nil && TalkShortcut.disabled.symbols == nil,
+                     "the disabled talk shortcut has no key")
+        precondition(TalkShortcut.ctrlOptionD.symbols == "⌃⌥D", "the talk hint shows only the keys")
+        precondition(TalkLanguage.preferred(["es-MX"]) == .spanishMexico
+                     && TalkLanguage.preferred(["fr-FR", "en-GB"]) == .englishUS
+                     && TalkLanguage.preferred(["fr-FR"]) == .spanishMexico,
+                     "dictation starts in the language of the Mac")
         let all = PositionShortcut.allCases.compactMap(\.carbonKey)
             + ScreenShortcut.allCases.compactMap(\.carbonKey)
             + DisplayModeShortcut.allCases.compactMap(\.carbonKey)
             + RepeatShortcut.allCases.compactMap(\.carbonKey)
+            + TalkShortcut.allCases.compactMap(\.carbonKey)
         let signatures = all.map { "\($0.keyCode)-\($0.modifiers)" }
         precondition(signatures.count == Set(signatures).count,
                      "enabled global shortcuts must not collide")

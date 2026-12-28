@@ -315,6 +315,8 @@ Requests are spoken one at a time in arrival order on the orb of their session (
 
 The app remembers the last request that actually started speaking. **Repetir último mensaje** (Ajustes → Voz, the macOS global shortcut `⌃⌥R` by default — configurable in **Ajustes → Voz → Atajo para repetir** with Carbon id 4 — the menu bar, or `POST /repeat`) stops current speech, clears the queue and replays that request immediately, bypassing the two-second duplicate guard in `SpeechController`. If its session orb is still open the replay uses it; otherwise it uses the main overlay. `plugin/scripts/repeat.sh` (also copied to Application Support and exposed as `./repeat.sh` in the repository) sends this request, and the Windows tray, Ajustes and `windows/repeat.ps1` provide the same action (Windows has no global shortcut).
 
+While the user talks to Prisma (`TalkController.isBusy`), the message being spoken is cut off, waiting ones stay queued and nothing new starts, so the microphone never hears Prisma. The queue resumes when the dictation is delivered or cancelled. See [Talking to Prisma](talk.md).
+
 ## 8. Verification
 
 ### 8.1 Automated tests
@@ -354,6 +356,10 @@ swiftc -parse-as-library app/Sources/Prisma/UpdateRecovery.swift \
 swiftc -parse-as-library app/Sources/Prisma/Config.swift \
   app/Sources/Prisma/VoiceSetup.swift tests/test_voice_setup.swift \
   -o /tmp/prisma-voice-setup && /tmp/prisma-voice-setup
+
+# Hablarle a Prisma: fillers, technical terms, review of the model's rewrite and fallbacks
+swiftc -swift-version 5 -parse-as-library app/Sources/Prisma/TalkText.swift \
+  app/Sources/Prisma/TalkRefiner.swift tests/test_talk.swift -o /tmp/prisma-talk && /tmp/prisma-talk
 
 # codex resume detection; the in-process agent process table matches `ps`
 swiftc app/Sources/Prisma/CodexSessionsMonitor.swift tests/test_codex_sessions_monitor.swift \

@@ -369,6 +369,18 @@ final class SpeechController {
         stopInternal(restoreDuck: true)
     }
 
+    /// Music is lowered while the user talks, so the microphone hears them.
+    /// The same ducker as the voice: two would fight over the volume.
+    func duckForListening() {
+        guard settings.duckAudio else { return }
+        ducker.duck(to: settings.duckLevel)
+    }
+
+    func endListening() {
+        guard session == nil, appleSynth == nil else { return }
+        ducker.restore()
+    }
+
     func shutdown() {
         stopInternal(restoreDuck: false)
         ducker.restoreImmediately()

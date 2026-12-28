@@ -46,6 +46,9 @@ swiftc -parse-as-library app/Sources/Prisma/UpdateRecovery.swift \
 swiftc -parse-as-library app/Sources/Prisma/Config.swift \
     app/Sources/Prisma/VoiceSetup.swift tests/test_voice_setup.swift -o "$BUILD/voice-setup"
 "$BUILD/voice-setup"
+swiftc -swift-version 5 -parse-as-library app/Sources/Prisma/TalkText.swift \
+    app/Sources/Prisma/TalkRefiner.swift tests/test_talk.swift -o "$BUILD/talk"
+"$BUILD/talk"
 swiftc -parse-as-library app/Sources/Prisma/FreebuffSessions.swift \
     tests/test_freebuff_sessions.swift -o "$BUILD/freebuff"
 "$BUILD/freebuff"

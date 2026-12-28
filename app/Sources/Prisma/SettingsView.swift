@@ -6,6 +6,7 @@ struct SettingsView: View {
     @ObservedObject var appState: AppState
     @ObservedObject var updater: Updater
     @ObservedObject var voiceSetup: VoiceSetupController
+    @ObservedObject var talk: TalkController
     @StateObject private var agents = AgentConnector()
 
     private static var shortVersion: String {
@@ -261,6 +262,8 @@ struct SettingsView: View {
 
                 voiceSetupControls
             }
+
+            TalkSettingsSection(settings: settings, talk: talk)
 
             Section("Audio de fondo") {
                 Toggle("Bajar música y videos mientras Prisma habla", isOn: $settings.duckAudio)

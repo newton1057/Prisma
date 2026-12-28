@@ -30,8 +30,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var speech: SpeechController!
     private var updater: Updater!
     private var voiceSetup: VoiceSetupController!
+    private var talk: TalkController!
     private var updaterMenuItem: NSMenuItem?
     private var repeatMenuItem: NSMenuItem?
+    private var talkMenuItem: NSMenuItem?
     private var updaterCancellable: AnyCancellable?
     private var voiceReadyCancellable: AnyCancellable?
     private var server: HTTPServer?
@@ -112,11 +114,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var screenHotKeyRef: EventHotKeyRef?
     private var displayModeHotKeyRef: EventHotKeyRef?
     private var repeatHotKeyRef: EventHotKeyRef?
+    private var talkHotKeyRef: EventHotKeyRef?
+    private var talkCancelHotKeyRef: EventHotKeyRef?
     private var hotKeyHandler: EventHandlerRef?
     private var shortcutCancellable: AnyCancellable?
     private var screenShortcutCancellable: AnyCancellable?
     private var displayModeShortcutCancellable: AnyCancellable?
     private var repeatShortcutCancellable: AnyCancellable?
+    private var talkShortcutCancellable: AnyCancellable?
     private var displayModeCancellable: AnyCancellable?
     private var singleOrbCenterCancellable: AnyCancellable?
     private var displayCancellable: AnyCancellable?
@@ -187,6 +192,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         appState.openSettings = { [weak self] in self?.showSettings() }
         appState.quit = { NSApp.terminate(nil) }
 
+        setupTalk()
+
         updater = Updater()
         updaterCancellable = updater.$state
             .receive(on: DispatchQueue.main)
@@ -226,6 +233,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         registerScreenHotKey(settings.screenShortcut)
         registerDisplayModeHotKey(settings.displayModeShortcut)
         registerRepeatHotKey(settings.repeatShortcut)
+        registerTalkHotKey(settings.talkShortcut)
         applyDisplayMode()
         shortcutCancellable = settings.$positionShortcut
             .dropFirst()
@@ -250,6 +258,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             .receive(on: DispatchQueue.main)
             .sink { [weak self] shortcut in
                 self?.registerRepeatHotKey(shortcut)
+            }
+        talkShortcutCancellable = settings.$talkShortcut
+            .dropFirst()
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] shortcut in
+                self?.registerTalkHotKey(shortcut)
             }
         displayModeCancellable = settings.$displayMode
             .dropFirst()
@@ -313,6 +327,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if let existingScreen = screenHotKeyRef { UnregisterEventHotKey(existingScreen) }
         if let existingMode = displayModeHotKeyRef { UnregisterEventHotKey(existingMode) }
         if let existingRepeat = repeatHotKeyRef { UnregisterEventHotKey(existingRepeat) }
+        if let existingTalk = talkHotKeyRef { UnregisterEventHotKey(existingTalk) }
+        if let existingCancel = talkCancelHotKeyRef { UnregisterEventHotKey(existingCancel) }
         if let handler = hotKeyHandler { RemoveEventHandler(handler) }
         if let globalMouseMonitor { NSEvent.removeMonitor(globalMouseMonitor) }
         if let localMouseMonitor { NSEvent.removeMonitor(localMouseMonitor) }
@@ -336,6 +352,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             token: config.token,
             onSpeak: { [weak self] request in self?.handleSpeak(request) },
             onStop: { [weak self] in
+                self?.talk.cancel()
                 self?.stopAll()
             },
             onRepeat: { [weak self] in
@@ -1448,7 +1465,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func playNextSpeech() {
-        guard !isSpeaking, !speechQueue.isEmpty else { return }
+        // Replies wait while the user talks, or the microphone would hear them.
+        guard !isSpeaking, !talk.isBusy, !speechQueue.isEmpty else { return }
         let queued = speechQueue.removeFirst()
         let request = queued.request
         let target = request.session_id.flatMap { sessionOverlays[$0] } ?? overlay!
@@ -1484,7 +1502,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// Stops current speech and replays the last request that started
     /// speaking, on its session orb while the session is still open.
     private func repeatLast() {
-        guard let original = lastSpokenRequest else { return }
+        guard !talk.isBusy, let original = lastSpokenRequest else { return }
         stopAll()
         var request = original
         if let id = request.session_id, sessionOverlays[id] == nil {
@@ -1494,6 +1512,47 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         speechQueue.append(QueuedSpeech(request: request, enqueuedAt: Date(), allowDuplicate: true))
         playNextSpeech()
+    }
+
+    // MARK: Hablarle a Prisma
+
+    private func setupTalk() {
+        talk = TalkController(settings: settings) { AgentPaths.live().claudeBinary() }
+        talk.onBusyChange = { [weak self] busy in
+            guard let self else { return }
+            AppActivity.running = busy
+            if busy {
+                self.interruptSpeech()
+                self.speech.duckForListening()
+            } else {
+                self.speech.endListening()
+                self.playNextSpeech()
+            }
+        }
+        talk.onListeningChange = { [weak self] listening in
+            guard let self else { return }
+            self.setTalkCancelHotKey(listening)
+            self.talkMenuItem?.title = listening ? "Terminar de hablar" : "Hablarle a Prisma"
+        }
+        talk.onReadBack = { [weak self] message in
+            guard let self else { return }
+            // Ahead of waiting replies: it confirms what was just said.
+            self.speechQueue.insert(QueuedSpeech(request: SpeakRequest(text: message), enqueuedAt: Date()), at: 0)
+            self.playNextSpeech()
+        }
+    }
+
+    /// Silences the message being spoken without touching the waiting ones or
+    /// the agents that are still thinking.
+    private func interruptSpeech() {
+        guard isSpeaking else { return }
+        let interrupted = activeSpeechSession
+        isSpeaking = false
+        appState.isSpeaking = false
+        activeSpeechSession = nil
+        speech.stop()
+        updateSessionPresentation()
+        if let interrupted { finishClosingSessionIfReady(interrupted) }
     }
 
     private func updateRepeatAvailability() {
@@ -1538,6 +1597,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         repeatItem.isEnabled = false
         repeatMenuItem = repeatItem
         menu.addItem(repeatItem)
+        let talkItem = NSMenuItem(title: "Hablarle a Prisma", action: #selector(talkAction), keyEquivalent: "d")
+        talkItem.isEnabled = TalkController.isSupported
+        talkMenuItem = talkItem
+        menu.addItem(talkItem)
         let updates = NSMenuItem(title: "Buscar actualizaciones…", action: #selector(checkForUpdatesAction), keyEquivalent: "")
         updaterMenuItem = updates
         menu.addItem(updates)
@@ -1559,10 +1622,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func installHotKeyHandler() {
-        var eventType = EventTypeSpec(
-            eventClass: OSType(kEventClassKeyboard),
-            eventKind: UInt32(kEventHotKeyPressed)
-        )
+        // Releases matter only for talking: holding its shortcut is push-to-talk.
+        let eventTypes = [kEventHotKeyPressed, kEventHotKeyReleased].map {
+            EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32($0))
+        }
         let callback: EventHandlerUPP = { _, event, _ in
             var hotKeyID = EventHotKeyID()
             let status = GetEventParameter(
@@ -1575,8 +1638,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 &hotKeyID
             )
             let id = status == noErr ? hotKeyID.id : 1
+            let released = GetEventKind(event) == UInt32(kEventHotKeyReleased)
             DispatchQueue.main.async {
-                if id == 2 {
+                if released {
+                    if id == 5 { AppDelegate.shared?.talk.shortcutReleased() }
+                } else if id == 5 {
+                    AppDelegate.shared?.talk.shortcutPressed()
+                } else if id == 6 {
+                    AppDelegate.shared?.talk.cancel()
+                } else if id == 2 {
                     AppDelegate.shared?.settings.cycleScreen()
                 } else if id == 3 {
                     AppDelegate.shared?.settings.cycleDisplayMode()
@@ -1591,8 +1661,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         InstallEventHandler(
             GetApplicationEventTarget(),
             callback,
-            1,
-            &eventType,
+            eventTypes.count,
+            eventTypes,
             nil,
             &hotKeyHandler
         )
@@ -1666,6 +1736,45 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         )
     }
 
+    private func registerTalkHotKey(_ shortcut: TalkShortcut) {
+        if let existing = talkHotKeyRef {
+            UnregisterEventHotKey(existing)
+            talkHotKeyRef = nil
+        }
+        guard TalkController.isSupported, let (keyCode, modifiers) = shortcut.carbonKey else { return }
+        let hotKeyID = EventHotKeyID(signature: OSType(0x5052534D), id: 5) // 'PRSM'
+        RegisterEventHotKey(
+            keyCode,
+            modifiers,
+            hotKeyID,
+            GetApplicationEventTarget(),
+            0,
+            &talkHotKeyRef
+        )
+    }
+
+    /// Esc belongs to Prisma only while it is listening.
+    private func setTalkCancelHotKey(_ enabled: Bool) {
+        if let existing = talkCancelHotKeyRef {
+            UnregisterEventHotKey(existing)
+            talkCancelHotKeyRef = nil
+        }
+        guard enabled else { return }
+        let hotKeyID = EventHotKeyID(signature: OSType(0x5052534D), id: 6) // 'PRSM'
+        RegisterEventHotKey(
+            UInt32(kVK_Escape),
+            0,
+            hotKeyID,
+            GetApplicationEventTarget(),
+            0,
+            &talkCancelHotKeyRef
+        )
+    }
+
+    @objc private func talkAction() {
+        talk.toggle()
+    }
+
     @objc private func cycleDisplayModeAction() {
         settings.cycleDisplayMode()
     }
@@ -1721,7 +1830,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func stopAll() {
         speechQueue.removeAll()
         isSpeaking = false
-        AppActivity.running = false
+        AppActivity.running = talk.isBusy
         appState.isSpeaking = false
         activeSpeechSession = nil
         thinkingTimeout?.cancel()
@@ -1735,6 +1844,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     @objc private func stopAction() {
+        talk.cancel()
         stopAll()
     }
 
@@ -1774,7 +1884,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     settings: settings,
                     appState: appState,
                     updater: updater,
-                    voiceSetup: voiceSetup
+                    voiceSetup: voiceSetup,
+                    talk: talk
                 )
             )
             settingsWindow = window

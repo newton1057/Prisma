@@ -6,6 +6,7 @@ Prisma speaks coding agents' replies aloud and shows an animated orb for each ag
 
 - [docs/handoff.md](docs/handoff.md): current state (including uncommitted work), how to resume, gotchas and next steps.
 - [docs/orb-and-sessions.md](docs/orb-and-sessions.md): orb animation, row layout, session orbs per agent, local API, verification.
+- [docs/talk.md](docs/talk.md): Hablarle a Prisma (dictation, rewriting, review of the model, permissions).
 - [docs/roadmap.md](docs/roadmap.md), [docs/audio-ducking.md](docs/audio-ducking.md), [docs/windows.md](docs/windows.md).
 
 ## Build, install and test (macOS)

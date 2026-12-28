@@ -229,6 +229,20 @@ struct AgentPaths {
             ?? claudeDesktopExecutable(fileManager: fm)?.path
     }
 
+    /// Absolute path of the same executable, for running it without a shell.
+    /// The usual locations come first because a login shell takes a moment.
+    func claudeBinary(
+        fileManager fm: FileManager = .default,
+        shellLookup: () -> String? = { try? Shell.runShell("command -v claude", timeout: 10).output }
+    ) -> String? {
+        if let known = claudeStandaloneExecutable(fileManager: fm, loginPathAvailable: { false }) { return known }
+        let found = shellLookup()?
+            .split(separator: "\n")
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+            .last { $0.hasPrefix("/") && fm.isExecutableFile(atPath: $0) }
+        return found ?? claudeDesktopExecutable(fileManager: fm)?.path
+    }
+
     private static func claudeVersionIsNewer(_ lhs: String, _ rhs: String) -> Bool {
         let left = lhs.split(separator: ".").map { Int($0) ?? 0 }
         let right = rhs.split(separator: ".").map { Int($0) ?? 0 }

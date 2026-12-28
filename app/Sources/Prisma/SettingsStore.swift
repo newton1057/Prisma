@@ -192,6 +192,102 @@ enum RepeatShortcut: String, CaseIterable, Identifiable {
     }
 }
 
+enum TalkShortcut: String, CaseIterable, Identifiable {
+    case ctrlOptionD
+    case ctrlShiftD
+    case ctrlOptionJ
+    case ctrlOptionT
+    case disabled
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .ctrlOptionD: return "⌃⌥D (Control + Opción + D)"
+        case .ctrlShiftD: return "⌃⇧D (Control + Shift + D)"
+        case .ctrlOptionJ: return "⌃⌥J (Control + Opción + J)"
+        case .ctrlOptionT: return "⌃⌥T (Control + Opción + T)"
+        case .disabled: return "Desactivado"
+        }
+    }
+
+    /// The keys alone, for hints that must stay short.
+    var symbols: String? {
+        self == .disabled ? nil : title.split(separator: " ").first.map(String.init)
+    }
+
+    var carbonKey: (keyCode: UInt32, modifiers: UInt32)? {
+        switch self {
+        case .ctrlOptionD:
+            return (UInt32(kVK_ANSI_D), UInt32(controlKey | optionKey))
+        case .ctrlShiftD:
+            return (UInt32(kVK_ANSI_D), UInt32(controlKey | shiftKey))
+        case .ctrlOptionJ:
+            return (UInt32(kVK_ANSI_J), UInt32(controlKey | optionKey))
+        case .ctrlOptionT:
+            return (UInt32(kVK_ANSI_T), UInt32(controlKey | optionKey))
+        case .disabled:
+            return nil
+        }
+    }
+}
+
+/// Language the user dictates in. The transcriber works in one language at a
+/// time and the rewritten message stays in it.
+enum TalkLanguage: String, CaseIterable, Identifiable {
+    case spanishMexico = "es-MX"
+    case spanishSpain = "es-ES"
+    case spanishUS = "es-US"
+    case englishUS = "en-US"
+
+    var id: String { rawValue }
+    var locale: Locale { Locale(identifier: rawValue) }
+    var isSpanish: Bool { rawValue.hasPrefix("es") }
+
+    /// The first language of the Mac that can be dictated, else Mexican Spanish.
+    static func preferred(_ languages: [String] = Locale.preferredLanguages) -> TalkLanguage {
+        for language in languages {
+            if let exact = TalkLanguage(rawValue: language) { return exact }
+            if language.hasPrefix("en") { return .englishUS }
+            if language.hasPrefix("es") { return .spanishMexico }
+        }
+        return .spanishMexico
+    }
+
+    var title: String {
+        switch self {
+        case .spanishMexico: return "Español (México)"
+        case .spanishSpain: return "Español (España)"
+        case .spanishUS: return "Español (Estados Unidos)"
+        case .englishUS: return "Inglés (Estados Unidos)"
+        }
+    }
+}
+
+/// What rewrites a dictation into a clear message.
+enum TalkEngine: String, CaseIterable, Identifiable {
+    case apple
+    case claude
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .apple: return "Apple Intelligence (en este Mac)"
+        case .claude: return "Claude (más preciso, usa tu cuenta)"
+        }
+    }
+
+    var detail: String {
+        switch self {
+        case .apple:
+            return "Tu voz y tu texto no salen de este Mac. Tarda alrededor de un segundo."
+        case .claude:
+            return "Tu voz se transcribe en este Mac y solo el texto se envía a Claude con la sesión de Claude Code. Tarda unos dos segundos y cuenta en tu uso. Si falla, se usa Apple Intelligence."
+        }
+    }
+}
+
 struct DisplayOption: Identifiable, Equatable {
     let id: String
     let title: String
@@ -240,6 +336,28 @@ final class SettingsStore: ObservableObject {
 
     @Published var repeatShortcut: RepeatShortcut {
         didSet { defaults.set(repeatShortcut.rawValue, forKey: Keys.repeatShortcut) }
+    }
+
+    @Published var talkShortcut: TalkShortcut {
+        didSet { defaults.set(talkShortcut.rawValue, forKey: Keys.talkShortcut) }
+    }
+
+    @Published var talkLanguage: TalkLanguage {
+        didSet { defaults.set(talkLanguage.rawValue, forKey: Keys.talkLanguage) }
+    }
+
+    @Published var talkEngine: TalkEngine {
+        didSet { defaults.set(talkEngine.rawValue, forKey: Keys.talkEngine) }
+    }
+
+    /// Paste the message where the cursor is; otherwise it is only copied.
+    @Published var talkPastes: Bool {
+        didSet { defaults.set(talkPastes, forKey: Keys.talkPastes) }
+    }
+
+    /// Say the understood message out loud.
+    @Published var talkReadsBack: Bool {
+        didSet { defaults.set(talkReadsBack, forKey: Keys.talkReadsBack) }
     }
 
     func cycleDisplayMode() {
@@ -426,6 +544,11 @@ final class SettingsStore: ObservableObject {
         static let displayMode = "displayMode"
         static let displayModeShortcut = "displayModeShortcut"
         static let repeatShortcut = "repeatShortcut"
+        static let talkShortcut = "talkShortcut"
+        static let talkLanguage = "talkLanguage"
+        static let talkEngine = "talkEngine"
+        static let talkPastes = "talkPastes"
+        static let talkReadsBack = "talkReadsBack"
         static let haloTheme = "haloTheme"
         static let codexTheme = "codexTheme"
         static let claudeTheme = "claudeTheme"
@@ -464,6 +587,11 @@ final class SettingsStore: ObservableObject {
         displayMode = OrbDisplayMode(rawValue: defaults.string(forKey: Keys.displayMode) ?? "") ?? .all
         displayModeShortcut = DisplayModeShortcut(rawValue: defaults.string(forKey: Keys.displayModeShortcut) ?? "") ?? .ctrlOptionV
         repeatShortcut = RepeatShortcut(rawValue: defaults.string(forKey: Keys.repeatShortcut) ?? "") ?? .ctrlOptionR
+        talkShortcut = TalkShortcut(rawValue: defaults.string(forKey: Keys.talkShortcut) ?? "") ?? .ctrlOptionD
+        talkLanguage = TalkLanguage(rawValue: defaults.string(forKey: Keys.talkLanguage) ?? "") ?? .preferred()
+        talkEngine = TalkEngine(rawValue: defaults.string(forKey: Keys.talkEngine) ?? "") ?? .apple
+        talkPastes = defaults.object(forKey: Keys.talkPastes) as? Bool ?? true
+        talkReadsBack = defaults.object(forKey: Keys.talkReadsBack) as? Bool ?? false
         let fallbackTheme = HaloTheme(rawValue: defaults.string(forKey: Keys.haloTheme) ?? "") ?? .prisma
         haloTheme = fallbackTheme
         codexTheme = HaloTheme(rawValue: defaults.string(forKey: Keys.codexTheme) ?? "") ?? fallbackTheme

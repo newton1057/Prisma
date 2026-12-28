@@ -39,6 +39,13 @@ Technical reference: [Orb animation and session orbs](orb-and-sessions.md)
 
 ## 2. What was done
 
+### Hablarle a Prisma (2026-12-28, shipped in 1.0.18)
+
+- **Why.** The user wants to talk to Prisma and get a clear, concise version of what they meant, not a literal transcript with fillers.
+- **Implementation.** See [Talking to Prisma](talk.md). New `Talk*.swift` files; `AppDelegate.setupTalk` holds speech while the user talks, Carbon hotkey id 5 starts and stops (`TalkShortcut`, default `⌃⌥D`) and id 6 is `Esc` while listening. `Info.plist` has the microphone and speech usage texts.
+- **Verified.** `tests/test_talk.swift`, the shortcut-collision check, typed phrases and synthesized speech through the real transcriber, both models and the review, and offline renders of every panel state.
+- **Pending.** Live test with the user's microphone and voice, pasting into Terminal with Accessibility access, push-to-talk, `Esc`, Bluetooth microphones, and a stable signing identity so updates keep the permissions.
+
 ### Claude Code connection without the standalone CLI (2026-12-18, shipped in 1.0.13)
 
 - **Why.** On a Mac with Claude Desktop but no standalone `claude` on PATH, Claude Desktop's Code tab already showed Prisma orbs because it loads the plugin from `~/.claude`, while **Ajustes → Agentes** showed Claude Code as `No encontrado en este Mac` with “Instala su CLI para conectarlo” and no **Conectar** button. `AgentConnector.refresh()` gated `.claudeCode` on `Shell.exists("claude")`, but Claude Desktop downloads its own Claude Code binary under `~/Library/Application Support/Claude/claude-code-fixed/<x>/claude.app/Contents/MacOS/claude` or `claude-code/<version>/<hash>/…` and never puts `claude` on PATH.
